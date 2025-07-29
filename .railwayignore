@@ -1,16 +1,37 @@
-node_modules
-.git
-.env
-.env.*
-logs
-state
-*.log
-.DS_Store
-coverage
-.nyc_output
-README.md
+# Development files
+src/
+.eslintrc.js
+tsconfig.json
+jest.config.js
 *.test.js
 *.test.ts
 src/**/*.test.ts
-.eslintrc.js
-.gitignore 
+
+# Environment and logs
+.env
+.env.*
+logs/
+state/
+*.log
+
+# OS and IDE files
+.DS_Store
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Dependencies (will be installed on Railway)
+node_modules/
+
+# Git files
+.git/
+.gitignore
+
+# Coverage and testing
+coverage/
+.nyc_output/
+
+# Documentation (not needed for runtime)
+README.md
+docs/ 
