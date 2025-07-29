@@ -10,9 +10,7 @@
         "lint": "eslint src/**/*.ts",
         "test": "jest",
         "clean": "rm -rf dist",
-        "cron": "node dist/index.js",
-        "railway:build": "bash scripts/railway-build.sh",
-        "postinstall": "npm run build"
+        "cron": "node dist/index.js"
     },
     "keywords": [
         "crypto",

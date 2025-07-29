@@ -1,37 +1,13 @@
-# Development files
-src/
-.eslintrc.js
-tsconfig.json
-jest.config.js
-*.test.js
-*.test.ts
-src/**/*.test.ts
-
-# Environment and logs
+# Just ignore what we don't want deployed
 .env
 .env.*
 logs/
 state/
 *.log
-
-# OS and IDE files
 .DS_Store
-.vscode/
-.idea/
-*.swp
-*.swo
-
-# Dependencies (will be installed on Railway)
 node_modules/
-
-# Git files
 .git/
-.gitignore
-
-# Coverage and testing
 coverage/
 .nyc_output/
-
-# Documentation (not needed for runtime)
-README.md
-docs/ 
+*.test.js
+*.test.ts 

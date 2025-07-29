@@ -1,7 +1,0 @@
-# Railway configuration for crypto surge detection bot
-
-[build]
-buildCommand = "npm run railway:build"
-
-[deploy]
-startCommand = "npm start"
