@@ -3,6 +3,9 @@ import { surgeDetector } from "../services/surgeDetector";
 import { aiAnalyzer } from "../services/aiAnalyzer";
 import { twitterBot } from "../services/twitterBot";
 import { stateManager } from "../services/stateManager";
+import { enhancedAnalyzer } from "../services/enhancedAnalyzer";
+import { threadPublisher } from "../services/threadPublisher";
+import { premiumFeatures } from "../services/premiumFeatures";
 import { config } from "../config";
 import {
   logger,
@@ -259,6 +262,318 @@ export class BotOrchestrator {
     }
 
     return tweetsPosted;
+  }
+
+  /**
+   * Manual posting command with enhanced features
+   */
+  public async manualPost(
+    options: {
+      tier?: "basic" | "pro" | "vip" | "alpha";
+      token?: string;
+      forcePost?: boolean;
+      testMode?: boolean;
+    } = {}
+  ): Promise<void> {
+    const startTime = Date.now();
+
+    try {
+      logger.info("🎯 Manual posting command initiated");
+      logger.info(`Options: ${JSON.stringify(options)}`);
+
+      // Ensure state manager is initialized
+      if (!this.isRunning) {
+        await stateManager.initialize();
+      }
+
+      // Step 1: Get current price data
+      const priceData = await this.fetchPriceData();
+      if (priceData.length === 0) {
+        logger.warn("No price data available for manual posting");
+        return;
+      }
+
+      // Step 2: Find surges or use specific token
+      let targetSurge: SurgeDetection | null = null;
+
+      if (options.token) {
+        // Look for specific token
+        const tokenData = priceData.find(
+          (p) =>
+            p.symbol.toLowerCase() === options.token!.toLowerCase() ||
+            p.id.toLowerCase() === options.token!.toLowerCase()
+        );
+
+        if (tokenData) {
+          // Create a surge detection for the specific token (even if no surge)
+          targetSurge = {
+            token: tokenData,
+            surgePercentage: Math.abs(tokenData.price_change_1h) || 2.5, // Use actual or minimum 2.5%
+            timeframe: "1hour",
+            volumeIncrease: 1.5,
+            timestamp: new Date(),
+            significance: "medium",
+          };
+          logger.info(`📌 Targeting specific token: ${tokenData.symbol}`);
+        } else {
+          logger.error(
+            `❌ Token ${options.token} not found in current price data`
+          );
+          return;
+        }
+      } else {
+        // Find current surges
+        const rawSurges = surgeDetector.detectSurges(priceData);
+
+        if (rawSurges.length === 0) {
+          // No surges found, find the best available token that hasn't been posted recently
+          const sortedTokens = priceData
+            .sort(
+              (a, b) =>
+                Math.abs(b.price_change_1h) - Math.abs(a.price_change_1h)
+            )
+            .slice(0, 10); // Check top 10 performers
+
+          let selectedToken = null;
+
+          for (const token of sortedTokens) {
+            const testSurgePercentage = Math.abs(token.price_change_1h);
+
+            // Skip if this token was recently posted (unless forced)
+            if (
+              !options.forcePost &&
+              stateManager.isDuplicateSurge(token.symbol, testSurgePercentage)
+            ) {
+              logger.info(
+                `⏭️ Skipping ${token.symbol} (${token.price_change_1h.toFixed(
+                  2
+                )}%) - recently posted`
+              );
+              continue;
+            }
+
+            selectedToken = token;
+            break;
+          }
+
+          if (selectedToken) {
+            targetSurge = {
+              token: selectedToken,
+              surgePercentage: Math.abs(selectedToken.price_change_1h),
+              timeframe: "1hour",
+              volumeIncrease: 1.5,
+              timestamp: new Date(),
+              significance: "medium",
+            };
+
+            logger.info(
+              `📊 No active surges, using available performer: ${
+                selectedToken.symbol
+              } (${selectedToken.price_change_1h.toFixed(2)}%)`
+            );
+          } else {
+            logger.warn(
+              "❌ No available tokens found (all recent performers already posted). Use --force to override."
+            );
+            return;
+          }
+        } else {
+          // Use the most significant surge
+          const prioritizedSurges = surgeDetector.prioritizeSurges(rawSurges);
+          targetSurge = prioritizedSurges[0] || null;
+          if (targetSurge) {
+            logger.info(
+              `🚀 Found ${rawSurges.length} surges, using: ${targetSurge.token.symbol}`
+            );
+          }
+        }
+      }
+
+      if (!targetSurge) {
+        logger.error("❌ No suitable token found for posting");
+        return;
+      }
+
+      // Step 3: Check for duplicates and rate limits (unless forced or test mode)
+      if (!options.forcePost && !options.testMode) {
+        // For specific tokens, still check duplicates here as a final check
+        if (
+          options.token &&
+          stateManager.isDuplicateSurge(
+            targetSurge.token.symbol,
+            targetSurge.surgePercentage
+          )
+        ) {
+          logDuplicateSkipped(targetSurge.token.symbol, new Date());
+          logger.warn(
+            `⏭️ Skipping duplicate post for ${targetSurge.token.symbol}. Use --force to override.`
+          );
+          return;
+        }
+
+        if (!stateManager.canPostTweet()) {
+          logger.warn(
+            `⏳ Rate limit reached. Wait until next hour or use --testMode.`
+          );
+          return;
+        }
+      }
+
+      // Step 4: Generate content based on tier
+      const tier = options.tier || "pro"; // Default to pro tier
+
+      if (tier === "basic") {
+        // Basic single tweet
+        const analysis = await aiAnalyzer.analyzeSurge(targetSurge);
+
+        if (options.testMode) {
+          this.logTestTweet(targetSurge, analysis);
+        } else {
+          const tweetId = await twitterBot.postSurgeTweet(
+            targetSurge,
+            analysis
+          );
+          await stateManager.recordProcessedSurge(
+            targetSurge.token.symbol,
+            targetSurge.surgePercentage,
+            tweetId
+          );
+          await stateManager.incrementTweetCount();
+        }
+      } else {
+        // Enhanced thread posting
+        const enhancedAnalysis =
+          await enhancedAnalyzer.generateEnhancedAnalysis(targetSurge);
+
+        const threadOptions = {
+          includeCharts: tier === "vip" || tier === "alpha",
+          addPolls: tier === "pro" || tier === "vip" || tier === "alpha",
+          tagInfluencers: tier === "alpha",
+          includeDisclaimer: true,
+        };
+
+        if (options.testMode) {
+          this.logTestThread(targetSurge, enhancedAnalysis, tier);
+        } else {
+          const tweetIds = await threadPublisher.postEnhancedThread(
+            targetSurge,
+            enhancedAnalysis,
+            threadOptions
+          );
+
+          const mainTweetId = tweetIds[0];
+          await stateManager.recordProcessedSurge(
+            targetSurge.token.symbol,
+            targetSurge.surgePercentage,
+            mainTweetId
+          );
+          await stateManager.incrementTweetCount();
+
+          logger.info(
+            `✅ Posted ${tier.toUpperCase()} thread with ${
+              tweetIds.length
+            } tweets`
+          );
+
+          // Post premium teasers for lower tiers
+          if (tier !== "alpha") {
+            const teasers = premiumFeatures.generatePremiumTeasers(targetSurge);
+            logger.info(`💎 Premium teasers available: ${teasers.length}`);
+          }
+        }
+      }
+
+      const duration = Date.now() - startTime;
+      logger.info(`✅ Manual post completed in ${duration}ms`);
+    } catch (error) {
+      logger.error("❌ Manual posting failed:", error);
+      throw error;
+    }
+  }
+
+  /**
+   * Test mode - log what would be posted without actually posting
+   */
+  private logTestTweet(surge: SurgeDetection, analysis: AIAnalysis): void {
+    logger.info("\n🧪 TEST MODE - Would post this tweet:");
+    logger.info("─".repeat(50));
+
+    const content =
+      `🚀 $${surge.token.symbol} SURGE ALERT!\n\n` +
+      `📈 +${surge.surgePercentage.toFixed(2)}% in ${surge.timeframe}\n` +
+      `💰 Current Price: $${surge.token.current_price.toLocaleString()}\n` +
+      `🔍 ${analysis.summary}\n\n` +
+      `#Crypto #PriceSurge #${surge.token.symbol}`;
+
+    console.log(content);
+    logger.info("─".repeat(50));
+    logger.info(`📊 Analysis: ${JSON.stringify(analysis, null, 2)}`);
+  }
+
+  /**
+   * Test mode - log what thread would be posted
+   */
+  private logTestThread(
+    surge: SurgeDetection,
+    analysis: any,
+    tier: string
+  ): void {
+    logger.info(
+      `\n🧪 TEST MODE - Would post this ${tier.toUpperCase()} thread:`
+    );
+    logger.info("─".repeat(50));
+
+    analysis.threadContent.forEach((tweet: string, index: number) => {
+      console.log(`🧵 ${index + 1}/${analysis.threadContent.length} ${tweet}`);
+      console.log("");
+    });
+
+    logger.info("─".repeat(50));
+    logger.info(`📊 Technical Analysis:`);
+    console.log(JSON.stringify(analysis.technicalAnalysis, null, 2));
+
+    logger.info(`🔗 On-Chain Metrics:`);
+    console.log(JSON.stringify(analysis.onChainMetrics, null, 2));
+  }
+
+  /**
+   * List available tokens for manual posting
+   */
+  public async listAvailableTokens(): Promise<void> {
+    try {
+      logger.info("📋 Fetching available tokens...");
+
+      const priceData = await this.fetchPriceData();
+      const topPerformers = priceData
+        .sort(
+          (a, b) => Math.abs(b.price_change_1h) - Math.abs(a.price_change_1h)
+        )
+        .slice(0, 20);
+
+      logger.info("\n🎯 Top 20 tokens by recent price movement:");
+      logger.info("─".repeat(60));
+
+      topPerformers.forEach((token, index) => {
+        const change = token.price_change_1h;
+        const emoji = change > 0 ? "🟢" : "🔴";
+        const symbol = token.symbol.padEnd(8);
+        const price = `$${token.current_price.toLocaleString()}`.padEnd(12);
+        const changeStr = `${change > 0 ? "+" : ""}${change.toFixed(2)}%`;
+
+        console.log(
+          `${(index + 1)
+            .toString()
+            .padStart(2)}. ${emoji} ${symbol} ${price} ${changeStr}`
+        );
+      });
+
+      logger.info("─".repeat(60));
+      logger.info(
+        "💡 Use: npm run start post -- --token=<SYMBOL> to post about a specific token"
+      );
+    } catch (error) {
+      logger.error("❌ Failed to list tokens:", error);
+    }
   }
 
   /**

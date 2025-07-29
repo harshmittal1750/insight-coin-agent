@@ -179,6 +179,81 @@ class CryptoSurgeBot {
     console.log(`   1 hour: ${status.config.surgeThresholds["1hour"]}%`);
     console.log("");
   }
+
+  /**
+   * Parse command line arguments for posting command
+   */
+  public parsePostArguments(): {
+    tier?: "basic" | "pro" | "vip" | "alpha";
+    token?: string;
+    forcePost?: boolean;
+    testMode?: boolean;
+  } {
+    const args = process.argv.slice(3); // Skip 'node', 'script', 'post'
+    const options: any = {};
+
+    for (let i = 0; i < args.length; i++) {
+      const arg = args[i];
+
+      if (arg && arg.startsWith("--tier=")) {
+        const tier = arg.split("=")[1] as "basic" | "pro" | "vip" | "alpha";
+        if (["basic", "pro", "vip", "alpha"].includes(tier)) {
+          options.tier = tier;
+        }
+      } else if (arg && arg.startsWith("--token=")) {
+        const tokenValue = arg.split("=")[1];
+        if (tokenValue) {
+          options.token = tokenValue.toUpperCase();
+        }
+      } else if (arg === "--force" || arg === "--forcePost") {
+        options.forcePost = true;
+      } else if (arg === "--test" || arg === "--testMode") {
+        options.testMode = true;
+      }
+    }
+
+    return options;
+  }
+
+  /**
+   * Display help for posting command
+   */
+  public displayPostHelp(): void {
+    console.log("\n🚀 Manual Posting Command Usage:");
+    console.log("─".repeat(50));
+    console.log("npm run start post [options]");
+    console.log("");
+    console.log("Options:");
+    console.log(
+      "  --tier=<tier>     Content tier: basic, pro, vip, alpha (default: pro)"
+    );
+    console.log(
+      "  --token=<symbol>  Specific token to post about (e.g., BTC, ETH)"
+    );
+    console.log("  --force           Force post even if recently posted");
+    console.log("  --test            Test mode - show what would be posted");
+    console.log("");
+    console.log("Examples:");
+    console.log(
+      "  npm run start post                    # Post pro thread about current surge"
+    );
+    console.log("  npm run start post -- --tier=basic    # Post basic tweet");
+    console.log(
+      "  npm run start post -- --tier=vip      # Post VIP thread with charts"
+    );
+    console.log(
+      "  npm run start post -- --token=BTC     # Post about Bitcoin specifically"
+    );
+    console.log(
+      "  npm run start post -- --test          # Test mode - no actual posting"
+    );
+    console.log(
+      "  npm run start post -- --force         # Override duplicate prevention"
+    );
+    console.log("");
+    console.log('💡 Tip: Use "npm run start tokens" to see available tokens');
+    console.log("");
+  }
 }
 
 /**
@@ -199,6 +274,73 @@ async function main(): Promise<void> {
       logger.info("🧪 Running test cycle...");
       await botOrchestrator.initialize();
       await botOrchestrator.manualTrigger();
+      process.exit(0);
+      break;
+
+    case "post":
+      logger.info("📝 Manual posting mode...");
+      await botOrchestrator.initialize();
+
+      const postOptions = bot.parsePostArguments();
+
+      // Show help if no valid options
+      if (process.argv.includes("--help") || process.argv.includes("-h")) {
+        bot.displayPostHelp();
+        process.exit(0);
+      }
+
+      try {
+        await botOrchestrator.manualPost(postOptions);
+        process.exit(0);
+      } catch (error) {
+        logger.error("Manual posting failed:", error);
+        process.exit(1);
+      }
+      break;
+
+    case "tokens":
+      logger.info("📋 Listing available tokens...");
+      await botOrchestrator.initialize();
+      await botOrchestrator.listAvailableTokens();
+      process.exit(0);
+      break;
+
+    case "help":
+    case "--help":
+    case "-h":
+      console.log("\n🤖 Crypto Surge Detection Bot Commands:");
+      console.log("─".repeat(50));
+      console.log("npm run start [command] [options]");
+      console.log("");
+      console.log("Commands:");
+      console.log(
+        "  start          Start the bot in continuous mode (default)"
+      );
+      console.log("  test           Run a single test cycle");
+      console.log("  post           Manual posting with options");
+      console.log("  tokens         List available tokens to post about");
+      console.log("  status         Show current bot status");
+      console.log("  help           Show this help message");
+      console.log("");
+      console.log("Examples:");
+      console.log(
+        "  npm run start                                    # Start continuous mode"
+      );
+      console.log(
+        "  npm run start test                               # Test cycle"
+      );
+      console.log(
+        "  npm run start post -- --tier=pro --token=BTC    # Post pro analysis for BTC"
+      );
+      console.log(
+        "  npm run start tokens                             # List available tokens"
+      );
+      console.log(
+        "  npm run start status                             # Check bot status"
+      );
+      console.log("");
+      console.log("For detailed posting options: npm run start post -- --help");
+      console.log("");
       process.exit(0);
       break;
 
