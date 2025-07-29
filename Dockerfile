@@ -11,14 +11,17 @@ RUN mkdir -p logs state
 COPY package*.json ./
 COPY tsconfig.json ./
 
-# Install dependencies
-RUN npm ci --only=production
+# Install all dependencies (including TypeScript for building)
+RUN npm ci
 
 # Copy source code
 COPY src/ ./src/
 
-# Build the application
+# Build the application (TypeScript compilation)
 RUN npm run build
+
+# Clean up dev dependencies after build to reduce image size
+RUN npm prune --production
 
 # Create non-root user
 RUN addgroup -g 1001 -S nodejs && \
