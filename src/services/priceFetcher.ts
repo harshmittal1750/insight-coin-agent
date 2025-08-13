@@ -29,7 +29,7 @@ export class PriceFetcher {
         per_page: limit,
         page: 1,
         sparkline: false,
-        price_change_percentage: "1h,24h",
+        price_change_percentage: "1h,24h,7d",
         ...(this.apiKey && { x_cg_demo_api_key: this.apiKey }),
       };
 
@@ -39,7 +39,7 @@ export class PriceFetcher {
           params,
           headers: {
             Accept: "application/json",
-            "User-Agent": "CryptoSurgeBot/1.0",
+            "User-Agent": "alphachainai/1.0",
             ...(this.apiKey && { "X-CG-Demo-API-Key": this.apiKey }),
           },
           timeout: 10000,
@@ -96,7 +96,7 @@ export class PriceFetcher {
         per_page: coinIds.length,
         page: 1,
         sparkline: false,
-        price_change_percentage: "1h,24h",
+        price_change_percentage: "1h,24h,7d",
         ...(this.apiKey && { x_cg_demo_api_key: this.apiKey }),
       };
 
@@ -106,7 +106,7 @@ export class PriceFetcher {
           params,
           headers: {
             Accept: "application/json",
-            "User-Agent": "CryptoSurgeBot/1.0",
+            "User-Agent": "alphachainai/1.0",
             ...(this.apiKey && { "X-CG-Demo-API-Key": this.apiKey }),
           },
           timeout: 10000,
@@ -150,7 +150,7 @@ export class PriceFetcher {
       const trendingResponse = await axios.get(trendingUrl, {
         headers: {
           Accept: "application/json",
-          "User-Agent": "CryptoSurgeBot/1.0",
+          "User-Agent": "alphachainai/1.0",
           ...(this.apiKey && { "X-CG-Demo-API-Key": this.apiKey }),
         },
         timeout: 10000,
@@ -193,6 +193,7 @@ export class PriceFetcher {
       current_price: coin.current_price,
       price_change_1h: coin.price_change_percentage_1h_in_currency || 0,
       price_change_24h: coin.price_change_percentage_24h_in_currency || 0,
+      price_change_7d: coin.price_change_percentage_7d_in_currency || 0,
       volume_24h: coin.total_volume,
       market_cap: coin.market_cap,
       last_updated: new Date(coin.last_updated),

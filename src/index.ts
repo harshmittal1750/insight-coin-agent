@@ -85,6 +85,23 @@ class CryptoSurgeBot {
           timezone: "UTC",
         }
       );
+
+      // Schedule weekly hot projects (every Sunday at 18:00 UTC)
+      cron.schedule(
+        "0 18 * * 0",
+        async () => {
+          logger.info("🔥 Weekly cron trigger executing hot projects post...");
+          try {
+            await botOrchestrator.postWeeklyHotProjects();
+          } catch (error) {
+            logger.error("Weekly hot projects cron job failed:", error);
+          }
+        },
+        {
+          scheduled: true,
+          timezone: "UTC",
+        }
+      );
     }
 
     logger.info("✅ Bot started successfully in continuous mode");
@@ -164,13 +181,17 @@ class CryptoSurgeBot {
   public displayStatus(): void {
     const status = botOrchestrator.getStatus();
 
+    const maxDailyTweets = parseInt(process.env.MAX_TWEETS_PER_DAY || "17");
+
     console.log("\n📊 Crypto Surge Detection Bot Status:");
     console.log(`   Running: ${status.isRunning ? "✅" : "❌"}`);
     console.log(
       `   Check Interval: ${status.config.checkIntervalMinutes} minutes`
     );
-    console.log(`   Max Tweets/Hour: ${status.config.maxTweetsPerHour}`);
-    console.log(`   Tweets This Hour: ${status.state.tweetsThisHour}`);
+    console.log(`   Max Tweets/Day: ${maxDailyTweets} (Twitter limit)`);
+    console.log(
+      `   Tweets Today: ${status.state.tweetsThisHour}/${maxDailyTweets}`
+    );
     console.log(`   Last Run: ${status.state.lastRunTimestamp}`);
     console.log(`   Processed Surges: ${status.state.processedSurges.length}`);
     console.log("\n🎯 Surge Thresholds:");
@@ -199,6 +220,50 @@ class CryptoSurgeBot {
         const tier = arg.split("=")[1] as "basic" | "pro" | "vip" | "alpha";
         if (["basic", "pro", "vip", "alpha"].includes(tier)) {
           options.tier = tier;
+        }
+      } else if (arg && arg.startsWith("--token=")) {
+        const tokenValue = arg.split("=")[1];
+        if (tokenValue) {
+          options.token = tokenValue.toUpperCase();
+        }
+      } else if (arg === "--force" || arg === "--forcePost") {
+        options.forcePost = true;
+      } else if (arg === "--test" || arg === "--testMode") {
+        options.testMode = true;
+      }
+    }
+
+    return options;
+  }
+
+  /**
+   * Parse command line arguments for feature command
+   */
+  public parseFeatureArguments(): {
+    featureType?: string;
+    token?: string;
+    forcePost?: boolean;
+    testMode?: boolean;
+  } {
+    const args = process.argv.slice(3); // Skip 'node', 'script', 'feature'
+    const options: any = {};
+
+    for (let i = 0; i < args.length; i++) {
+      const arg = args[i];
+
+      if (arg && arg.startsWith("--type=")) {
+        const featureType = arg.split("=")[1];
+        const validTypes = [
+          "price_surge",
+          "volume_spike",
+          "market_trend",
+          "whale_alert",
+          "social_sentiment",
+          "technical_pattern",
+          "news_impact",
+        ];
+        if (featureType && validTypes.includes(featureType)) {
+          options.featureType = featureType;
         }
       } else if (arg && arg.startsWith("--token=")) {
         const tokenValue = arg.split("=")[1];
@@ -254,6 +319,228 @@ class CryptoSurgeBot {
     console.log('💡 Tip: Use "npm run start tokens" to see available tokens');
     console.log("");
   }
+
+  /**
+   * Display help for feature command
+   */
+  public displayFeatureHelp(): void {
+    console.log("\n🎯 Feature Command Usage:");
+    console.log("─".repeat(50));
+    console.log("npm run start feature [options]");
+    console.log("");
+    console.log("Options:");
+    console.log("  --type=<type>     Feature type to detect and post about");
+    console.log(
+      "  --token=<symbol>  Specific token to analyze (if applicable)"
+    );
+    console.log("  --force           Force post even if recently posted");
+    console.log("  --test            Test mode - show what would be posted");
+    console.log("");
+    console.log("Available Feature Types:");
+    console.log("  price_surge       Price surges (both up and down)");
+    console.log("  volume_spike      Unusual volume spikes");
+    console.log("  market_trend      Overall market trends");
+    console.log("  whale_alert       Large transactions (whale movements)");
+    console.log("  social_sentiment  Social media sentiment changes");
+    console.log("  technical_pattern Technical chart patterns");
+    console.log("  news_impact       News-driven price impacts");
+    console.log("");
+    console.log("Examples:");
+    console.log("  npm run start feature -- --type=price_surge");
+    console.log("  npm run start feature -- --type=volume_spike --token=BTC");
+    console.log("  npm run start feature -- --type=market_trend --test");
+    console.log("  npm run start feature -- --type=whale_alert --force");
+    console.log("");
+  }
+
+  /**
+   * Display help for features command (list all available features)
+   */
+  public displayFeaturesHelp(): void {
+    console.log("\n🎯 Available Features:");
+    console.log("─".repeat(60));
+    console.log(
+      "Feature Type        | Description                    | Status"
+    );
+    console.log("─".repeat(60));
+
+    const features = [
+      {
+        type: "price_surge",
+        desc: "Price surges (up/down)",
+        enabled: config.features.price_surge.enabled,
+      },
+      {
+        type: "volume_spike",
+        desc: "Volume spikes",
+        enabled: config.features.volume_spike.enabled,
+      },
+      {
+        type: "market_trend",
+        desc: "Market trends",
+        enabled: config.features.market_trend.enabled,
+      },
+      {
+        type: "whale_alert",
+        desc: "Whale movements",
+        enabled: config.features.whale_alert.enabled,
+      },
+      {
+        type: "social_sentiment",
+        desc: "Social sentiment",
+        enabled: config.features.social_sentiment.enabled,
+      },
+      {
+        type: "technical_pattern",
+        desc: "Technical patterns",
+        enabled: config.features.technical_pattern.enabled,
+      },
+      {
+        type: "news_impact",
+        desc: "News impact",
+        enabled: config.features.news_impact.enabled,
+      },
+    ];
+
+    features.forEach((feature) => {
+      const status = feature.enabled ? "✅ Enabled" : "❌ Disabled";
+      const padding = " ".repeat(Math.max(0, 18 - feature.type.length));
+      const descPadding = " ".repeat(Math.max(0, 30 - feature.desc.length));
+      console.log(
+        `${feature.type}${padding} | ${feature.desc}${descPadding} | ${status}`
+      );
+    });
+
+    console.log("─".repeat(60));
+    console.log(
+      "\n💡 Use 'npm run start feature -- --type=<type>' to post about a specific feature"
+    );
+    console.log("");
+  }
+
+  /**
+   * Test chart generation for multiple tokens
+   */
+  public async testChartGeneration(): Promise<void> {
+    console.log("\n📊 Testing Chart Generation");
+    console.log("─".repeat(50));
+
+    try {
+      const { enhancedPriceFetcher } = await import(
+        "./services/enhancedPriceFetcher"
+      );
+      const { chartGenerator } = await import("./services/chartGenerator");
+      const { geckoTerminalAPI } = await import("./services/geckoTerminalApi");
+
+      // Get some enhanced token data for testing
+      console.log("🔍 Fetching test tokens...");
+      const result = await enhancedPriceFetcher.getEnhancedTokenData({
+        includeTrending: true,
+        includeNew: true,
+        includeMemecoins: true,
+        networks: ["solana", "eth", "base"],
+        maxTokensPerNetwork: 3,
+      });
+
+      const testTokens = result.tokens.slice(0, 5); // Test with 5 tokens
+      console.log(`📈 Testing charts for ${testTokens.length} tokens\n`);
+
+      for (let i = 0; i < testTokens.length; i++) {
+        const token = testTokens[i];
+        if (!token) continue;
+
+        console.log(
+          `🎯 [${i + 1}/${testTokens.length}] Testing ${token.symbol} (${
+            token.name
+          })`
+        );
+
+        // Try to extract network and address info
+        let network = null;
+        let poolAddress = null;
+
+        if (token.id && token.id.includes("_")) {
+          const parts = token.id.split("_");
+          network = parts[0];
+          poolAddress = parts[1];
+        }
+
+        if (network && poolAddress) {
+          console.log(`   📡 Network: ${network}`);
+          console.log(
+            `   🏊 Pool: ${poolAddress.slice(0, 8)}...${poolAddress.slice(-6)}`
+          );
+          console.log(`   💰 Price: $${token.current_price}`);
+          console.log(
+            `   💎 MCap: $${(token.market_cap / 1000000).toFixed(2)}M`
+          );
+
+          try {
+            // Test chart generation
+            const chartResult = await chartGenerator.generateTokenChart(
+              network,
+              poolAddress,
+              token.symbol || "UNKNOWN",
+              {
+                width: 800,
+                height: 600,
+                timeframe: "hour",
+                periods: 24,
+                showVolume: true,
+                title: `${token.symbol || "UNKNOWN"} Test Chart`,
+                subtitle: `${network.toUpperCase()} • Market Cap: $${(
+                  (token.market_cap || 0) / 1000000
+                ).toFixed(2)}M`,
+              }
+            );
+
+            if (chartResult) {
+              console.log(`   ✅ Chart generated: ${chartResult.filename}`);
+              console.log(`   📊 Data points: ${chartResult.chartData.length}`);
+              console.log(
+                `   📈 Price change: ${chartResult.priceChangePercent.toFixed(
+                  2
+                )}%`
+              );
+              console.log(
+                `   🔝 Highest: $${chartResult.highestPrice.toFixed(8)}`
+              );
+              console.log(
+                `   🔻 Lowest: $${chartResult.lowestPrice.toFixed(8)}`
+              );
+              console.log(`   📁 File: ${chartResult.imagePath}`);
+            } else {
+              console.log(
+                `   ❌ Chart generation failed - no OHLCV data available`
+              );
+            }
+          } catch (error) {
+            console.log(
+              `   ❌ Chart generation error: ${
+                error instanceof Error ? error.message : "Unknown error"
+              }`
+            );
+          }
+        } else {
+          console.log(
+            `   ⚠️  No network/pool data found in token ID: ${
+              token.id || "unknown"
+            }`
+          );
+        }
+
+        console.log(""); // Empty line between tokens
+
+        // Small delay to respect rate limits
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+
+      console.log("🎉 Chart generation test completed!");
+      console.log("📁 Check the 'charts' directory for generated files");
+    } catch (error) {
+      console.error("❌ Chart test failed:", error);
+    }
+  }
 }
 
 /**
@@ -305,6 +592,64 @@ async function main(): Promise<void> {
       process.exit(0);
       break;
 
+    case "feature":
+      logger.info("🎯 Feature posting mode...");
+      await botOrchestrator.initialize();
+
+      const featureOptions = bot.parseFeatureArguments();
+
+      // Show help if no valid options or help requested
+      if (
+        process.argv.includes("--help") ||
+        process.argv.includes("-h") ||
+        !featureOptions.featureType
+      ) {
+        bot.displayFeatureHelp();
+        process.exit(0);
+      }
+
+      try {
+        // Ensure featureType is defined (should always be true due to check above)
+        if (featureOptions.featureType) {
+          await botOrchestrator.manualFeaturePost({
+            ...featureOptions,
+            featureType: featureOptions.featureType,
+          });
+        }
+        process.exit(0);
+      } catch (error) {
+        logger.error("Feature posting failed:", error);
+        process.exit(1);
+      }
+      break;
+
+    case "features":
+      logger.info("🎯 Listing available features...");
+      await botOrchestrator.initialize();
+      bot.displayFeaturesHelp();
+      process.exit(0);
+      break;
+
+    case "chart-test":
+      logger.info("📊 Testing chart generation for multiple tokens...");
+      await botOrchestrator.initialize();
+      await bot.testChartGeneration();
+      process.exit(0);
+      break;
+
+    case "weekly-hot":
+      logger.info("🔥 Generating weekly hot projects...");
+      try {
+        await botOrchestrator.initialize();
+        const tweetId = await botOrchestrator.postWeeklyHotProjects();
+        logger.info(`✅ Weekly hot projects posted! Tweet ID: ${tweetId}`);
+      } catch (error) {
+        logger.error("Failed to post weekly hot projects:", error);
+        process.exit(1);
+      }
+      process.exit(0);
+      break;
+
     case "help":
     case "--help":
     case "-h":
@@ -318,6 +663,10 @@ async function main(): Promise<void> {
       );
       console.log("  test           Run a single test cycle");
       console.log("  post           Manual posting with options");
+      console.log("  feature        Post about a specific feature type");
+      console.log("  features       List all available features");
+      console.log("  chart-test     Test chart generation for multiple tokens");
+      console.log("  weekly-hot     Generate and post weekly hot projects");
       console.log("  tokens         List available tokens to post about");
       console.log("  status         Show current bot status");
       console.log("  help           Show this help message");
@@ -331,6 +680,15 @@ async function main(): Promise<void> {
       );
       console.log(
         "  npm run start post -- --tier=pro --token=BTC    # Post pro analysis for BTC"
+      );
+      console.log(
+        "  npm run start feature -- --type=price_surge     # Post about price surges"
+      );
+      console.log(
+        "  npm run start features                           # List all features"
+      );
+      console.log(
+        "  npm run start weekly-hot                         # Post weekly hot projects"
       );
       console.log(
         "  npm run start tokens                             # List available tokens"

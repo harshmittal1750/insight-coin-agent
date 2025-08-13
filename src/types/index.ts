@@ -18,6 +18,7 @@ export interface PriceData {
   current_price: number;
   price_change_1h: number;
   price_change_24h: number;
+  price_change_7d?: number; // Optional 7-day change for weekly analysis
   volume_24h: number;
   market_cap: number;
   last_updated: Date;
@@ -30,7 +31,100 @@ export interface SurgeDetection {
   volumeIncrease: number;
   timestamp: Date;
   significance: "low" | "medium" | "high";
+  direction: "up" | "down"; // New field to indicate price direction
 }
+
+// Base interface for all features
+export interface BaseFeature {
+  id: string;
+  name: string;
+  type: FeatureType;
+  timestamp: Date;
+  significance: "low" | "medium" | "high";
+  token?: PriceData; // Optional, some features might not be token-specific
+}
+
+// Feature types
+export type FeatureType =
+  | "price_surge"
+  | "volume_spike"
+  | "market_trend"
+  | "whale_alert"
+  | "social_sentiment"
+  | "technical_pattern"
+  | "news_impact";
+
+// Specific feature interfaces extending BaseFeature
+export interface PriceSurgeFeature extends BaseFeature {
+  type: "price_surge";
+  token: PriceData;
+  surgePercentage: number;
+  direction: "up" | "down";
+  timeframe: "10min" | "30min" | "1hour";
+  volumeIncrease: number;
+}
+
+export interface VolumeSpikeFeature extends BaseFeature {
+  type: "volume_spike";
+  token: PriceData;
+  volumeIncreasePercentage: number;
+  averageVolume: number;
+  currentVolume: number;
+}
+
+export interface MarketTrendFeature extends BaseFeature {
+  type: "market_trend";
+  trendType: "bull_run" | "bear_market" | "sideways" | "volatility_spike";
+  affectedTokens: PriceData[];
+  marketCapChange: number;
+  duration: string;
+}
+
+export interface WhaleAlertFeature extends BaseFeature {
+  type: "whale_alert";
+  token: PriceData;
+  transactionAmount: number;
+  transactionType: "buy" | "sell" | "transfer";
+  walletAddress?: string;
+}
+
+export interface SocialSentimentFeature extends BaseFeature {
+  type: "social_sentiment";
+  token: PriceData;
+  sentimentScore: number; // -1 to 1
+  mentionsIncrease: number;
+  platforms: string[];
+}
+
+export interface TechnicalPatternFeature extends BaseFeature {
+  type: "technical_pattern";
+  token: PriceData;
+  patternType: "breakout" | "support_bounce" | "resistance_break" | "reversal";
+  confidence: number;
+}
+
+export interface NewsImpactFeature extends BaseFeature {
+  type: "news_impact";
+  token?: PriceData;
+  newsType:
+    | "partnership"
+    | "regulation"
+    | "adoption"
+    | "controversy"
+    | "upgrade";
+  impact: "positive" | "negative" | "neutral";
+  relatedTokens: PriceData[];
+}
+
+// Union type for all features
+export type Feature =
+  | PriceSurgeFeature
+  | VolumeSpikeFeature
+  | MarketTrendFeature
+  | WhaleAlertFeature
+  | SocialSentimentFeature
+  | TechnicalPatternFeature
+  | NewsImpactFeature;
 
 export interface AIAnalysis {
   summary: string;
@@ -54,6 +148,48 @@ export interface ProcessedSurge {
   timestamp: Date;
   surgePercentage: number;
   tweetId: string | undefined;
+}
+
+// Feature scheduling configuration
+export interface FeatureSchedule {
+  enabled: boolean;
+  hours: number[]; // Hours of the day to run this feature (0-23)
+  maxPerDay: number;
+  priority: number; // 1-10, higher = more priority
+}
+
+export interface FeatureConfig {
+  price_surge: FeatureSchedule & {
+    positiveThreshold10Min: number;
+    positiveThreshold30Min: number;
+    positiveThreshold1Hour: number;
+    negativeThreshold10Min: number;
+    negativeThreshold30Min: number;
+    negativeThreshold1Hour: number;
+    volumeThresholdMultiplier: number;
+  };
+  volume_spike: FeatureSchedule & {
+    threshold: number; // e.g., 300% increase
+    minimumVolume: number;
+  };
+  market_trend: FeatureSchedule & {
+    marketCapThreshold: number;
+    minimumTokens: number;
+  };
+  whale_alert: FeatureSchedule & {
+    minimumAmount: number; // USD
+    trackedTokens: string[];
+  };
+  social_sentiment: FeatureSchedule & {
+    sentimentThreshold: number;
+    mentionsThreshold: number;
+  };
+  technical_pattern: FeatureSchedule & {
+    confidenceThreshold: number;
+  };
+  news_impact: FeatureSchedule & {
+    impactThreshold: string;
+  };
 }
 
 export interface Config {
@@ -83,13 +219,38 @@ export interface Config {
     maxTweetsPerHour: number;
     logLevel: string;
   };
+  features: FeatureConfig;
+}
+
+// Feature analysis interface
+export interface FeatureAnalysis {
+  summary: string;
+  potentialReasons: string[];
+  sentiment: "bullish" | "bearish" | "neutral";
+  riskLevel: "low" | "medium" | "high";
+  keyTakeaways: string[];
+  confidence: number; // 0-1
+  featureSpecific?: any; // Additional feature-specific analysis data
+}
+
+// Processed feature tracking
+export interface ProcessedFeature {
+  featureId: string;
+  featureType: FeatureType;
+  tokenSymbol: string | undefined;
+  timestamp: Date;
+  tweetId: string | undefined;
+  significance: "low" | "medium" | "high";
 }
 
 export interface BotState {
   processedSurges: ProcessedSurge[];
+  processedFeatures: ProcessedFeature[]; // New field for tracking all features
   lastRunTimestamp: Date;
   tweetsThisHour: number;
   hourlyResetTimestamp: Date;
+  featureCountsToday: Record<FeatureType, number>; // Track daily feature counts
+  dailyResetTimestamp: Date;
 }
 
 // API Response types
@@ -100,6 +261,7 @@ export interface CoinGeckoResponse {
   current_price: number;
   price_change_percentage_1h_in_currency: number;
   price_change_percentage_24h_in_currency: number;
+  price_change_percentage_7d_in_currency?: number;
   total_volume: number;
   market_cap: number;
   last_updated: string;

@@ -149,7 +149,7 @@ export class ThreadPublisher {
       enhanced[5] += "\n💬 What's your take on this move?";
 
       if (options.includeDisclaimer) {
-        enhanced[5] += "\n\n⚠️ NFA | DYOR | Past performance ≠ future results";
+        enhanced[5] += "\n\n⚠️ Automated alert based on data. DYOR!";
       }
     }
 

@@ -2,25 +2,52 @@
 
 An automated cryptocurrency monitoring system that detects significant price surges, performs AI-driven analysis, and publishes informative tweets on Twitter. Built with TypeScript and designed for deployment on Railway.
 
-## 🎯 Features
+## 🎯 Enhanced Features
 
-- **Real-time Price Monitoring**: Continuously fetches cryptocurrency prices from CoinGecko API
-- **Intelligent Surge Detection**: Configurable thresholds for detecting price surges across multiple timeframes
-- **AI-Powered Analysis**: Uses OpenAI GPT models to analyze surge context and generate insights
-- **Automated Twitter Integration**: Posts compelling tweets with surge alerts and analysis
-- **Duplicate Prevention**: Smart state management to avoid posting about the same surge multiple times
-- **Rate Limiting**: Respects Twitter API limits and configurable posting frequency
-- **Railway Ready**: Optimized for deployment on Railway with cron job support
+### 🔍 **Multi-Chain Token Discovery**
+
+- **GeckoTerminal Integration** - Access 1,500+ DEXs across 200+ blockchain networks
+- **Multi-chain support** - Solana, Base, Arbitrum, Polygon, BSC, Avalanche, Optimism
+- **Trending tokens** - Real-time trending tokens across all major DEXs
+- **Memecoin detection** - Advanced pattern recognition for popular memecoins
+- **Low-medium cap gems** - Target tokens with $1M-$100M market cap for high potential
+- **New token discovery** - Catch newly launched tokens before they explode
+
+### 📊 **Advanced Analytics & Visualization**
+
+- **OHLCV chart generation** - Beautiful price charts with volume data and candlesticks
+- **Surge visualization** - Visual representation of price movements and patterns
+- **Multi-timeframe analysis** - 1-minute, 1-hour, and 1-day chart generation
+- **Volume spike detection** - Identify unusual trading activity and whale movements
+- **Technical pattern recognition** - Detect breakouts, trends, and reversal patterns
+
+### 🤖 **Smart Detection & AI Analysis**
+
+- **Bidirectional surge detection** - Both explosive pumps AND dramatic crashes
+- **AI-powered analysis** - OpenAI GPT models provide context and insights
+- **Feature-based architecture** - Modular system supporting 7+ feature types
+- **Smart deduplication** - Advanced algorithms prevent spam and repetitive content
+- **Intelligent scheduling** - Strategic posting throughout the day for maximum engagement
+
+### 📱 **Enhanced Social Media**
+
+- **Automated Twitter posting** with high-quality chart images
+- **Thread publishing** for detailed technical analysis
+- **Multiple content tiers** - Basic tweets to Alpha-level insights
+- **Premium features** - Exclusive data and trading signals
+- **Rate limiting & optimization** - Respect platform limits while maximizing reach
 
 ## 🛠️ Technology Stack
 
-- **TypeScript** - Type-safe development
-- **Node.js** - Runtime environment
-- **CoinGecko API** - Cryptocurrency price data
-- **OpenAI API** - AI-powered analysis
-- **Twitter API v2** - Tweet posting
-- **Winston** - Comprehensive logging
-- **Railway** - Cloud deployment platform
+- **TypeScript** - Type-safe development with enhanced interfaces
+- **Node.js** - Runtime environment with async/await patterns
+- **CoinGecko API** - Traditional cryptocurrency market data
+- **GeckoTerminal API** - Real-time DEX data across 200+ networks
+- **OpenAI API** - AI-powered analysis and content generation
+- **Twitter API v2** - Tweet posting with media upload support
+- **Canvas** - High-quality chart generation and visualization
+- **Winston** - Comprehensive logging and monitoring
+- **Railway** - Cloud deployment platform with cron support
 
 ## 📋 Prerequisites
 
@@ -148,20 +175,27 @@ Railway will automatically set up cron jobs based on the `railway.toml` configur
 ```
 src/
 ├── bot/
-│   └── orchestrator.ts          # Main bot coordination logic
+│   └── orchestrator.ts          # Enhanced bot coordination with multi-chain support
 ├── config/
-│   └── index.ts                 # Configuration management
+│   └── index.ts                 # Feature-based configuration management
 ├── services/
-│   ├── priceFetcher.ts         # CoinGecko API integration
-│   ├── surgeDetector.ts        # Surge detection algorithms
-│   ├── aiAnalyzer.ts           # OpenAI integration
-│   ├── twitterBot.ts           # Twitter API integration
-│   └── stateManager.ts         # Persistence and duplicate prevention
+│   ├── priceFetcher.ts         # Traditional CoinGecko API integration
+│   ├── enhancedPriceFetcher.ts # Multi-source token discovery (CoinGecko + GeckoTerminal)
+│   ├── geckoTerminalApi.ts     # GeckoTerminal DEX data integration
+│   ├── surgeDetector.ts        # Bidirectional surge detection (pumps & crashes)
+│   ├── featureManager.ts       # Modular feature detection system
+│   ├── chartGenerator.ts       # OHLCV chart generation with Canvas
+│   ├── aiAnalyzer.ts           # OpenAI GPT integration
+│   ├── enhancedAnalyzer.ts     # Advanced multi-feature analysis
+│   ├── twitterBot.ts           # Twitter API with image upload support
+│   ├── threadPublisher.ts      # Thread publishing for detailed analysis
+│   ├── premiumFeatures.ts      # Premium tier content generation
+│   └── stateManager.ts         # Enhanced state management with feature tracking
 ├── types/
-│   └── index.ts                # TypeScript type definitions
+│   └── index.ts                # Comprehensive TypeScript definitions
 ├── utils/
-│   └── logger.ts               # Logging utilities
-└── index.ts                    # Application entry point
+│   └── logger.ts               # Advanced logging with structured data
+└── index.ts                    # Application entry point with feature commands
 ```
 
 ## 🎛️ Commands
@@ -173,23 +207,64 @@ npm run build           # Build TypeScript
 npm run lint            # Run ESLint
 
 # Production
-npm start               # Start the bot
+npm start               # Start the bot in continuous mode
 npm run start test      # Run a single test cycle
 npm run start status    # Show bot status
+
+# Enhanced Feature Commands
+npm run start post -- --tier=pro --token=BTC     # Manual post about specific token
+npm run start feature -- --type=price_surge      # Post about price surges
+npm run start feature -- --type=volume_spike     # Post about volume spikes
+npm run start feature -- --type=market_trend     # Post about market trends
+npm run start feature -- --type=whale_alert      # Post about whale movements
+npm run start features                           # List all available features
+npm run start tokens                            # List available tokens
+
+# Feature Options
+npm run start feature -- --type=price_surge --token=SOL --force
+npm run start feature -- --type=memecoin --test  # Test mode (no actual posting)
 
 # Railway specific
 npm run cron            # Run single execution (for cron jobs)
 ```
+
+### 🎯 Available Feature Types
+
+- **price_surge** - Detects both explosive pumps and dramatic crashes
+- **volume_spike** - Unusual trading activity and volume increases
+- **market_trend** - Overall market movements and sector trends
+- **whale_alert** - Large transactions and whale movements
+- **social_sentiment** - Social media buzz and sentiment changes
+- **technical_pattern** - Chart patterns and technical breakouts
+- **news_impact** - News-driven price movements and events
 
 ## 📊 Monitoring and Logging
 
 The bot provides comprehensive logging and monitoring:
 
 - **Structured Logs**: JSON formatted logs with metadata
+- **Service-Specific Rate Limits**: Clear identification of which API hit limits
 - **Log Levels**: Configurable log levels (error, warn, info, debug)
 - **File Logging**: Automatic log rotation and archival
 - **Health Checks**: Built-in health check endpoint (`/health`)
 - **Status Dashboard**: Real-time bot status (`/` endpoint)
+
+### 🚦 Rate Limit Management
+
+**Twitter API**: 17 posts per day maximum
+
+- Daily reset at midnight
+- Specific logging: `📱 Twitter rate limit reached: X/17 daily tweets used`
+
+**GeckoTerminal API**: 30 calls per minute maximum
+
+- Automatic rate limiting with retry logic
+- Specific logging: `🦎 GeckoTerminal rate limit reached (X/30 calls/min)`
+
+**OpenAI API**: Usage-based limits
+
+- Automatic detection of rate limit and quota errors
+- Specific logging: `🤖 OpenAI rate limit exceeded` or `🤖 OpenAI quota insufficient`
 
 ### Log Files
 

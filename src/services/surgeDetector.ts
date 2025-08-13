@@ -3,10 +3,16 @@ import { config } from "../config";
 import { logger, logSurgeDetected } from "../utils/logger";
 
 export class SurgeDetector {
-  private readonly thresholds = {
-    "10min": config.surgeDetection.threshold10Min,
-    "30min": config.surgeDetection.threshold30Min,
-    "1hour": config.surgeDetection.threshold1Hour,
+  private readonly positiveThresholds = {
+    "10min": config.features.price_surge.positiveThreshold10Min,
+    "30min": config.features.price_surge.positiveThreshold30Min,
+    "1hour": config.features.price_surge.positiveThreshold1Hour,
+  };
+
+  private readonly negativeThresholds = {
+    "10min": config.features.price_surge.negativeThreshold10Min,
+    "30min": config.features.price_surge.negativeThreshold30Min,
+    "1hour": config.features.price_surge.negativeThreshold1Hour,
   };
 
   private readonly volumeThresholdMultiplier =
@@ -64,7 +70,7 @@ export class SurgeDetector {
   }
 
   /**
-   * Check if a token has surged within a specific timeframe
+   * Check if a token has surged within a specific timeframe (positive or negative)
    * @param token Price data for the token
    * @param timeframe Timeframe to check
    * @param priceChange Price change percentage for the timeframe
@@ -75,10 +81,25 @@ export class SurgeDetector {
     timeframe: "10min" | "30min" | "1hour",
     priceChange: number
   ): SurgeDetection | null {
-    const threshold = this.thresholds[timeframe];
+    const positiveThreshold = this.positiveThresholds[timeframe];
+    const negativeThreshold = this.negativeThresholds[timeframe];
 
-    // Check if price increase meets threshold
-    if (priceChange < threshold) {
+    let direction: "up" | "down" | null = null;
+    let threshold = 0;
+
+    // Check for positive surge (price increase)
+    if (priceChange >= positiveThreshold) {
+      direction = "up";
+      threshold = positiveThreshold;
+    }
+    // Check for negative surge (price decrease/crash)
+    else if (priceChange <= negativeThreshold) {
+      direction = "down";
+      threshold = Math.abs(negativeThreshold); // Convert to positive for calculations
+    }
+
+    // No significant surge detected
+    if (!direction) {
       return null;
     }
 
@@ -87,7 +108,7 @@ export class SurgeDetector {
 
     // Determine significance level
     const significance = this.calculateSignificance(
-      priceChange,
+      Math.abs(priceChange), // Use absolute value for significance calculation
       threshold,
       hasSignificantVolume
     );
@@ -100,6 +121,7 @@ export class SurgeDetector {
     return {
       token,
       surgePercentage: priceChange,
+      direction,
       timeframe,
       volumeIncrease: this.calculateVolumeIncrease(token),
       timestamp: new Date(),
@@ -162,14 +184,14 @@ export class SurgeDetector {
   }
 
   /**
-   * Filter surges by minimum market cap to avoid low-liquidity tokens
+   * Filter surges by minimum market cap to avoid extremely low-liquidity tokens
    * @param surges Array of detected surges
-   * @param minMarketCap Minimum market cap in USD (default: $10M)
+   * @param minMarketCap Minimum market cap in USD (default: $500K for gem hunting)
    * @returns Filtered surges
    */
   public filterByMarketCap(
     surges: SurgeDetection[],
-    minMarketCap: number = 10000000
+    minMarketCap: number = 500000
   ): SurgeDetection[] {
     const filtered = surges.filter(
       (surge) => surge.token.market_cap >= minMarketCap

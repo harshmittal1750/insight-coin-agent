@@ -70,6 +70,22 @@ export class AIAnalyzer {
       }
 
       if (error instanceof Error) {
+        // Check for specific OpenAI rate limit errors
+        if (
+          error.message.includes("rate_limit_exceeded") ||
+          error.message.includes("quota_exceeded")
+        ) {
+          logger.warn(`🤖 OpenAI rate limit exceeded: ${error.message}`);
+          throw new OpenAIAPIError(
+            `OpenAI rate limit exceeded: ${error.message}`
+          );
+        } else if (error.message.includes("insufficient_quota")) {
+          logger.error(`🤖 OpenAI quota insufficient: ${error.message}`);
+          throw new OpenAIAPIError(
+            `OpenAI quota insufficient: ${error.message}`
+          );
+        }
+
         logAPIError("OpenAI", error);
         throw new OpenAIAPIError(`Failed to analyze surge: ${error.message}`);
       }

@@ -1,9 +1,14 @@
 import { promises as fs } from "fs";
 import { join } from "path";
-import { BotState, ProcessedSurge } from "../types";
+import {
+  BotState,
+  ProcessedSurge,
+  ProcessedFeature,
+  FeatureType,
+} from "../types";
 import { config } from "../config";
 import { logger } from "../utils/logger";
-import { subHours, isAfter } from "date-fns";
+import { subHours, isAfter, startOfDay } from "date-fns";
 
 export class StateManager {
   private readonly stateFilePath: string;
@@ -85,32 +90,57 @@ export class StateManager {
   }
 
   /**
-   * Check if we can post more tweets this hour
+   * Check if we can post more tweets today
    * @returns True if we can post another tweet
    */
   public canPostTweet(): boolean {
     const now = new Date();
 
-    // Reset hourly counter if needed
-    if (isAfter(now, this.state.hourlyResetTimestamp)) {
-      this.state.tweetsThisHour = 0;
-      this.state.hourlyResetTimestamp = new Date(
-        now.getTime() + 60 * 60 * 1000
-      ); // Next hour
+    // Reset daily counter if needed (check if it's a new day)
+    const lastTweetDay = new Date(this.state.hourlyResetTimestamp).getDate();
+    const currentDay = now.getDate();
+
+    if (
+      currentDay !== lastTweetDay ||
+      isAfter(now, this.state.hourlyResetTimestamp)
+    ) {
+      this.state.tweetsThisHour = 0; // This tracks daily tweets, not hourly
+      // Set next reset to tomorrow at midnight
+      const nextMidnight = new Date(now);
+      nextMidnight.setHours(24, 0, 0, 0);
+      this.state.hourlyResetTimestamp = nextMidnight;
     }
 
-    return this.state.tweetsThisHour < config.bot.maxTweetsPerHour;
+    const maxDailyTweets = parseInt(process.env.MAX_TWEETS_PER_DAY || "17");
+    return this.state.tweetsThisHour < maxDailyTweets;
   }
 
   /**
-   * Increment the tweet counter for this hour
+   * Increment the tweet counter for today
    */
   public async incrementTweetCount(): Promise<void> {
     this.state.tweetsThisHour++;
     await this.saveState();
+    const maxDailyTweets = parseInt(process.env.MAX_TWEETS_PER_DAY || "17");
     logger.info(
-      `Tweet count for this hour: ${this.state.tweetsThisHour}/${config.bot.maxTweetsPerHour}`
+      `📱 Twitter: Posted tweet ${this.state.tweetsThisHour}/${maxDailyTweets} for today`
     );
+  }
+
+  /**
+   * Get current Twitter rate limit status
+   */
+  public getTwitterRateLimitStatus(): {
+    current: number;
+    max: number;
+    resetTime: Date;
+  } {
+    const maxDailyTweets = parseInt(process.env.MAX_TWEETS_PER_DAY || "17");
+    return {
+      current: this.state.tweetsThisHour,
+      max: maxDailyTweets,
+      resetTime: new Date(this.state.hourlyResetTimestamp),
+    };
   }
 
   /**
@@ -143,6 +173,135 @@ export class StateManager {
   }
 
   /**
+   * Record a processed feature to prevent future duplicates
+   * @param featureId Unique feature identifier
+   * @param featureType Type of feature
+   * @param tokenSymbol Optional token symbol
+   * @param significance Feature significance level
+   * @param tweetId Optional tweet ID if posted
+   */
+  public async recordProcessedFeature(
+    featureId: string,
+    featureType: FeatureType,
+    tokenSymbol: string | undefined,
+    significance: "low" | "medium" | "high",
+    tweetId?: string
+  ): Promise<void> {
+    const processedFeature: ProcessedFeature = {
+      featureId,
+      featureType,
+      tokenSymbol,
+      timestamp: new Date(),
+      significance,
+      tweetId,
+    };
+
+    this.state.processedFeatures.push(processedFeature);
+    this.incrementFeatureCount(featureType);
+    this.cleanupOldFeatures();
+
+    await this.saveState();
+    logger.info(`Recorded processed feature: ${featureType} (${featureId})`);
+  }
+
+  /**
+   * Check if a feature has been processed recently
+   * @param featureType Type of feature
+   * @param tokenSymbol Optional token symbol to check
+   * @param hours Hours to look back (default: 4)
+   * @returns True if feature was recently processed
+   */
+  public isDuplicateFeature(
+    featureType: FeatureType,
+    tokenSymbol?: string,
+    hours: number = 4
+  ): boolean {
+    const cutoffTime = subHours(new Date(), hours);
+
+    const recentFeature = this.state.processedFeatures.find(
+      (feature) =>
+        feature.featureType === featureType &&
+        (!tokenSymbol || feature.tokenSymbol === tokenSymbol) &&
+        isAfter(feature.timestamp, cutoffTime)
+    );
+
+    if (recentFeature) {
+      logger.info(
+        `Duplicate feature detected: ${featureType} ${
+          tokenSymbol || "general"
+        }. Last processed: ${recentFeature.timestamp.toISOString()}`
+      );
+      return true;
+    }
+
+    return false;
+  }
+
+  /**
+   * Get feature count for today
+   * @param featureType Type of feature
+   * @returns Number of features posted today
+   */
+  public getFeatureCountToday(featureType: FeatureType): number {
+    this.resetDailyCountsIfNeeded();
+    return this.state.featureCountsToday[featureType];
+  }
+
+  /**
+   * Increment feature count for today
+   * @param featureType Type of feature
+   */
+  private incrementFeatureCount(featureType: FeatureType): void {
+    this.resetDailyCountsIfNeeded();
+    this.state.featureCountsToday[featureType]++;
+  }
+
+  /**
+   * Reset daily feature counts if it's a new day
+   */
+  private resetDailyCountsIfNeeded(): void {
+    const now = new Date();
+
+    if (isAfter(now, this.state.dailyResetTimestamp)) {
+      this.state.featureCountsToday = {
+        price_surge: 0,
+        volume_spike: 0,
+        market_trend: 0,
+        whale_alert: 0,
+        social_sentiment: 0,
+        technical_pattern: 0,
+        news_impact: 0,
+      };
+
+      const tomorrow = new Date(now);
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      tomorrow.setHours(0, 0, 0, 0);
+      this.state.dailyResetTimestamp = tomorrow;
+
+      logger.info("Daily feature counts reset");
+    }
+  }
+
+  /**
+   * Get recent processed features
+   * @param hours Number of hours to look back
+   * @param featureType Optional feature type filter
+   * @returns Array of recent processed features
+   */
+  public getRecentProcessedFeatures(
+    hours: number = 24,
+    featureType?: FeatureType
+  ): ProcessedFeature[] {
+    const cutoffTime = subHours(new Date(), hours);
+
+    return this.state.processedFeatures.filter(
+      (feature) =>
+        isAfter(feature.timestamp, cutoffTime) &&
+        (!featureType || feature.featureType === featureType)
+    );
+  }
+
+  /**
    * Clear old processed surges to prevent memory bloat
    */
   private cleanupOldSurges(): void {
@@ -160,6 +319,23 @@ export class StateManager {
   }
 
   /**
+   * Clear old processed features to prevent memory bloat
+   */
+  private cleanupOldFeatures(): void {
+    const cutoffTime = subHours(new Date(), 48); // Keep features for 48 hours
+
+    const initialCount = this.state.processedFeatures.length;
+    this.state.processedFeatures = this.state.processedFeatures.filter(
+      (feature) => isAfter(feature.timestamp, cutoffTime)
+    );
+
+    const removedCount = initialCount - this.state.processedFeatures.length;
+    if (removedCount > 0) {
+      logger.info(`Cleaned up ${removedCount} old processed features`);
+    }
+  }
+
+  /**
    * Load state from file
    */
   private async loadState(): Promise<void> {
@@ -167,19 +343,35 @@ export class StateManager {
       const data = await fs.readFile(this.stateFilePath, "utf-8");
       const parsedState = JSON.parse(data);
 
-      // Convert date strings back to Date objects
+      // Convert date strings back to Date objects and ensure all fields exist
       this.state = {
-        ...parsedState,
+        ...this.createInitialState(), // Start with initial state as base
+        ...parsedState, // Override with loaded values
         lastRunTimestamp: new Date(parsedState.lastRunTimestamp),
         hourlyResetTimestamp: new Date(parsedState.hourlyResetTimestamp),
-        processedSurges: parsedState.processedSurges.map((surge: any) => ({
-          ...surge,
-          timestamp: new Date(surge.timestamp),
-        })),
+        dailyResetTimestamp: parsedState.dailyResetTimestamp
+          ? new Date(parsedState.dailyResetTimestamp)
+          : this.createInitialState().dailyResetTimestamp,
+        processedSurges: (parsedState.processedSurges || []).map(
+          (surge: any) => ({
+            ...surge,
+            timestamp: new Date(surge.timestamp),
+          })
+        ),
+        processedFeatures: (parsedState.processedFeatures || []).map(
+          (feature: any) => ({
+            ...feature,
+            timestamp: new Date(feature.timestamp),
+          })
+        ),
+        featureCountsToday: {
+          ...this.createInitialState().featureCountsToday,
+          ...(parsedState.featureCountsToday || {}),
+        },
       };
 
       logger.info(
-        `Loaded state with ${this.state.processedSurges.length} processed surges`
+        `Loaded state with ${this.state.processedSurges.length} processed surges and ${this.state.processedFeatures.length} processed features`
       );
     } catch (error) {
       if ((error as any).code === "ENOENT") {
@@ -225,11 +417,26 @@ export class StateManager {
    */
   private createInitialState(): BotState {
     const now = new Date();
+    const tomorrow = new Date(now);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    tomorrow.setHours(0, 0, 0, 0);
+
     return {
       processedSurges: [],
+      processedFeatures: [],
       lastRunTimestamp: now,
       tweetsThisHour: 0,
       hourlyResetTimestamp: new Date(now.getTime() + 60 * 60 * 1000), // Next hour
+      featureCountsToday: {
+        price_surge: 0,
+        volume_spike: 0,
+        market_trend: 0,
+        whale_alert: 0,
+        social_sentiment: 0,
+        technical_pattern: 0,
+        news_impact: 0,
+      },
+      dailyResetTimestamp: tomorrow,
     };
   }
 
@@ -263,15 +470,31 @@ export class StateManager {
         throw new Error("Invalid state structure");
       }
 
-      // Convert date strings back to Date objects
+      // Convert date strings back to Date objects and ensure all fields exist
       this.state = {
-        ...parsedState,
+        ...this.createInitialState(), // Start with initial state as base
+        ...parsedState, // Override with imported values
         lastRunTimestamp: new Date(parsedState.lastRunTimestamp),
         hourlyResetTimestamp: new Date(parsedState.hourlyResetTimestamp),
-        processedSurges: parsedState.processedSurges.map((surge: any) => ({
-          ...surge,
-          timestamp: new Date(surge.timestamp),
-        })),
+        dailyResetTimestamp: parsedState.dailyResetTimestamp
+          ? new Date(parsedState.dailyResetTimestamp)
+          : this.createInitialState().dailyResetTimestamp,
+        processedSurges: (parsedState.processedSurges || []).map(
+          (surge: any) => ({
+            ...surge,
+            timestamp: new Date(surge.timestamp),
+          })
+        ),
+        processedFeatures: (parsedState.processedFeatures || []).map(
+          (feature: any) => ({
+            ...feature,
+            timestamp: new Date(feature.timestamp),
+          })
+        ),
+        featureCountsToday: {
+          ...this.createInitialState().featureCountsToday,
+          ...(parsedState.featureCountsToday || {}),
+        },
       };
 
       await this.saveState();
@@ -294,6 +517,7 @@ export class StateManager {
       typeof state.lastRunTimestamp === "string" &&
       typeof state.tweetsThisHour === "number" &&
       typeof state.hourlyResetTimestamp === "string"
+      // processedFeatures, featureCountsToday, and dailyResetTimestamp are optional for backward compatibility
     );
   }
 }

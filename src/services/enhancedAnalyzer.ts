@@ -236,6 +236,7 @@ export class EnhancedAnalyzer {
     - Include hashtags
     - Be engaging and informative
     - Provide unique value
+    - Include automation disclaimer: "⚠️ Automated alert based on data. DYOR!" in the last tweet
 
     Return as JSON array: ["tweet1", "tweet2", ...]
     `;

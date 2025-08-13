@@ -1,4 +1,5 @@
 import { priceFetcher } from "../services/priceFetcher";
+import { enhancedPriceFetcher } from "../services/enhancedPriceFetcher";
 import { surgeDetector } from "../services/surgeDetector";
 import { aiAnalyzer } from "../services/aiAnalyzer";
 import { twitterBot } from "../services/twitterBot";
@@ -6,6 +7,8 @@ import { stateManager } from "../services/stateManager";
 import { enhancedAnalyzer } from "../services/enhancedAnalyzer";
 import { threadPublisher } from "../services/threadPublisher";
 import { premiumFeatures } from "../services/premiumFeatures";
+import { chartGenerator } from "../services/chartGenerator";
+import { featureManager } from "../services/featureManager";
 import { config } from "../config";
 import {
   logger,
@@ -15,7 +18,7 @@ import {
   logDuplicateSkipped,
   logAPIError,
 } from "../utils/logger";
-import { SurgeDetection, AIAnalysis } from "../types";
+import { SurgeDetection, AIAnalysis, FeatureType, PriceData } from "../types";
 
 export class BotOrchestrator {
   private isRunning: boolean = false;
@@ -117,8 +120,14 @@ export class BotOrchestrator {
         return;
       }
 
-      // Step 3: Filter and prioritize surges
-      const filteredSurges = surgeDetector.filterByMarketCap(rawSurges);
+      // Step 3: Filter and prioritize surges (use lower threshold for gem hunting)
+      const minMarketCap = parseInt(
+        process.env.SURGE_MIN_MARKET_CAP || "250000"
+      ); // $250K for aggressive gem hunting
+      const filteredSurges = surgeDetector.filterByMarketCap(
+        rawSurges,
+        minMarketCap
+      );
       const prioritizedSurges = surgeDetector.prioritizeSurges(filteredSurges);
 
       // Step 4: Check for duplicates and rate limits
@@ -140,33 +149,130 @@ export class BotOrchestrator {
   }
 
   /**
-   * Fetch price data from multiple sources
+   * Fetch enhanced price data from multiple sources including DEX data
    */
-  private async fetchPriceData() {
+  private async fetchPriceData(): Promise<PriceData[]> {
     try {
-      // Fetch top coins by market cap
-      const topCoins = await priceFetcher.fetchTopCoins(100);
+      logger.info("🔍 Fetching enhanced price data from multiple sources...");
 
-      // Also fetch trending coins for more opportunities
-      const trendingCoins = await priceFetcher.fetchTrendingCoins();
+      // Use enhanced price fetcher for comprehensive data
+      const result = await enhancedPriceFetcher.getComprehensiveTokenData();
 
-      // Combine and deduplicate
-      const allCoins = [...topCoins];
-      const seenIds = new Set(topCoins.map((coin) => coin.id));
+      // Log detailed information about data sources
+      logger.info(`📊 Enhanced price data summary:`);
+      logger.info(`   🎯 Total tokens: ${result.stats.total}`);
+      logger.info(`   🏛️ Established (>$1B): ${result.stats.established}`);
+      logger.info(`   📈 Trending (>5% change): ${result.stats.trending}`);
+      logger.info(`   🆕 New tokens: ${result.stats.new}`);
+      logger.info(`   🐸 Memecoins: ${result.stats.memecoins}`);
+      logger.info(`   💎 Low-medium cap: ${result.stats.lowMediumCap}`);
 
-      for (const coin of trendingCoins) {
-        if (!seenIds.has(coin.id)) {
-          allCoins.push(coin);
-          seenIds.add(coin.id);
-        }
-      }
+      result.sources.forEach((source) => {
+        logger.info(
+          `   📡 ${source.name}: ${source.tokens} tokens${
+            source.networks ? ` (${source.networks.join(", ")})` : ""
+          }`
+        );
+      });
 
-      logger.info(`Fetched price data for ${allCoins.length} cryptocurrencies`);
-      return allCoins;
+      // Clean up old charts while we're at it
+      chartGenerator.cleanupOldCharts(24);
+
+      return result.tokens;
     } catch (error) {
-      logAPIError("Price Fetching", error as Error);
-      return [];
+      logAPIError("Enhanced Price Fetching", error as Error);
+
+      // Fallback to basic price fetching
+      logger.warn("Falling back to basic price fetching...");
+      try {
+        const basicData = await priceFetcher.fetchTopCoins(100);
+        logger.info(`💾 Fallback: Fetched ${basicData.length} basic tokens`);
+        return basicData;
+      } catch (fallbackError) {
+        logAPIError("Fallback Price Fetching", fallbackError as Error);
+        return [];
+      }
     }
+  }
+
+  /**
+   * Try to get enhanced token data for chart generation and tweet enhancement
+   */
+  private tryGetEnhancedTokenData(token: PriceData): any {
+    console.log(
+      `🔍 Extracting enhanced data for token: ${token.symbol} (ID: ${token.id})`
+    );
+
+    // If the token ID contains network info (common in enhanced tokens), extract it
+    if (token.id.includes("_")) {
+      const parts = token.id.split("_");
+      if (parts.length >= 2) {
+        const network = parts[0];
+        let address = parts[1];
+
+        console.log(
+          `   📡 Extracted from ID - Network: ${network}, Address: ${address}`
+        );
+
+        return {
+          network: network,
+          address: address,
+          pool_address: address, // Might be pool address for DEX tokens
+        };
+      }
+    }
+
+    // Try to extract from token symbol or name if it has network indicators
+    const symbolLower = token.symbol?.toLowerCase() || "";
+    const nameLower = token.name?.toLowerCase() || "";
+
+    console.log(
+      `   🔍 Checking symbol/name patterns: ${symbolLower} / ${nameLower}`
+    );
+
+    // Common network patterns in token names/symbols
+    if (symbolLower.includes("sol") || nameLower.includes("solana")) {
+      console.log(`   🟣 Detected Solana from name/symbol`);
+      return { network: "solana" };
+    } else if (symbolLower.includes("eth") || nameLower.includes("ethereum")) {
+      console.log(`   🟦 Detected Ethereum from name/symbol`);
+      return { network: "eth" };
+    } else if (symbolLower.includes("base") || nameLower.includes("base")) {
+      console.log(`   🔵 Detected Base from name/symbol`);
+      return { network: "base" };
+    } else if (symbolLower.includes("arb") || nameLower.includes("arbitrum")) {
+      console.log(`   🔷 Detected Arbitrum from name/symbol`);
+      return { network: "arbitrum" };
+    } else if (symbolLower.includes("matic") || nameLower.includes("polygon")) {
+      console.log(`   🟪 Detected Polygon from name/symbol`);
+      return { network: "polygon_pos" };
+    } else if (
+      symbolLower.includes("bnb") ||
+      nameLower.includes("bsc") ||
+      nameLower.includes("binance")
+    ) {
+      console.log(`   🟨 Detected BSC from name/symbol`);
+      return { network: "bsc" };
+    }
+
+    // Check if it's from our enhanced price fetcher results
+    // These tokens should have proper network info in their metadata
+    if (token.id.startsWith("solana_") || token.id.startsWith("sol_")) {
+      console.log(`   🟣 Detected Solana from token ID prefix`);
+      return { network: "solana", address: token.id.split("_")[1] || null };
+    }
+    if (token.id.startsWith("eth_") || token.id.startsWith("ethereum_")) {
+      console.log(`   🟦 Detected Ethereum from token ID prefix`);
+      return { network: "eth", address: token.id.split("_")[1] || null };
+    }
+    if (token.id.startsWith("base_")) {
+      console.log(`   🔵 Detected Base from token ID prefix`);
+      return { network: "base", address: token.id.split("_")[1] || null };
+    }
+
+    console.log(`   ❌ No network detected for ${token.symbol}`);
+    // Default to null if we can't determine network
+    return null;
   }
 
   /**
@@ -186,8 +292,9 @@ export class BotOrchestrator {
 
       // Check rate limits
       if (!stateManager.canPostTweet()) {
+        const rateLimitStatus = stateManager.getTwitterRateLimitStatus();
         logger.info(
-          `Rate limit reached (${config.bot.maxTweetsPerHour}/hour), skipping remaining surges`
+          `📱 Twitter daily limit reached (${rateLimitStatus.current}/${rateLimitStatus.max}), skipping remaining surges`
         );
         break;
       }
@@ -208,7 +315,10 @@ export class BotOrchestrator {
       try {
         // Check rate limit again (in case it changed during processing)
         if (!stateManager.canPostTweet()) {
-          logger.info("Rate limit reached during processing, stopping");
+          const rateLimitStatus = stateManager.getTwitterRateLimitStatus();
+          logger.info(
+            `📱 Twitter daily limit reached during processing (${rateLimitStatus.current}/${rateLimitStatus.max}), stopping`
+          );
           break;
         }
 
@@ -223,9 +333,47 @@ export class BotOrchestrator {
           analysis = aiAnalyzer.generateFallbackAnalysis(surge);
         }
 
-        // Post tweet
+        // Try to generate chart if this is a DEX token with pool data
+        let chartResult = null;
         try {
-          const tweetId = await twitterBot.postSurgeTweet(surge, analysis);
+          const enhancedToken = this.tryGetEnhancedTokenData(surge.token);
+          if (enhancedToken?.network && enhancedToken?.pool_address) {
+            logger.info(`📊 Generating chart for ${surge.token.symbol}...`);
+            chartResult = await chartGenerator.generateSurgeChart(
+              enhancedToken.network,
+              enhancedToken.pool_address,
+              surge.token.symbol,
+              {
+                startTime: new Date(Date.now() - 24 * 60 * 60 * 1000), // 24 hours ago
+                endTime: new Date(),
+                startPrice:
+                  surge.token.current_price * (1 - surge.surgePercentage / 100),
+                currentPrice: surge.token.current_price,
+                percentChange: surge.surgePercentage,
+              }
+            );
+
+            if (chartResult) {
+              logger.info(`✅ Chart generated: ${chartResult.filename}`);
+            }
+          }
+        } catch (chartError) {
+          logger.warn(
+            `Failed to generate chart for ${surge.token.symbol}:`,
+            chartError
+          );
+          // Continue without chart - this is not critical
+        }
+
+        // Post tweet (with chart if available)
+        try {
+          const enhancedToken = this.tryGetEnhancedTokenData(surge.token);
+          const tweetId = await twitterBot.postSurgeTweet(
+            surge,
+            analysis,
+            chartResult?.imagePath,
+            enhancedToken
+          );
 
           // Record the surge as processed
           await stateManager.recordProcessedSurge(
@@ -309,6 +457,7 @@ export class BotOrchestrator {
           targetSurge = {
             token: tokenData,
             surgePercentage: Math.abs(tokenData.price_change_1h) || 2.5, // Use actual or minimum 2.5%
+            direction: tokenData.price_change_1h >= 0 ? "up" : "down",
             timeframe: "1hour",
             volumeIncrease: 1.5,
             timestamp: new Date(),
@@ -360,6 +509,7 @@ export class BotOrchestrator {
             targetSurge = {
               token: selectedToken,
               surgePercentage: Math.abs(selectedToken.price_change_1h),
+              direction: selectedToken.price_change_1h >= 0 ? "up" : "down",
               timeframe: "1hour",
               volumeIncrease: 1.5,
               timestamp: new Date(),
@@ -412,8 +562,10 @@ export class BotOrchestrator {
         }
 
         if (!stateManager.canPostTweet()) {
+          const rateLimitStatus = stateManager.getTwitterRateLimitStatus();
           logger.warn(
-            `⏳ Rate limit reached. Wait until next hour or use --testMode.`
+            `⏳ Twitter rate limit reached: ${rateLimitStatus.current}/${rateLimitStatus.max} daily tweets used. ` +
+              `Resets at ${rateLimitStatus.resetTime.toLocaleTimeString()}. Use --testMode to override.`
           );
           return;
         }
@@ -429,9 +581,12 @@ export class BotOrchestrator {
         if (options.testMode) {
           this.logTestTweet(targetSurge, analysis);
         } else {
+          const enhancedToken = this.tryGetEnhancedTokenData(targetSurge.token);
           const tweetId = await twitterBot.postSurgeTweet(
             targetSurge,
-            analysis
+            analysis,
+            undefined,
+            enhancedToken
           );
           await stateManager.recordProcessedSurge(
             targetSurge.token.symbol,
@@ -611,6 +766,7 @@ export class BotOrchestrator {
           last_updated: new Date(),
         },
         surgePercentage: 5,
+        direction: "up",
         timeframe: "1hour",
         volumeIncrease: 1.5,
         timestamp: new Date(),
@@ -650,6 +806,252 @@ export class BotOrchestrator {
   }
 
   /**
+   * Manual feature posting command
+   */
+  public async manualFeaturePost(options: {
+    featureType: string;
+    token?: string;
+    forcePost?: boolean;
+    testMode?: boolean;
+  }): Promise<void> {
+    const startTime = Date.now();
+
+    try {
+      logger.info(`🎯 Manual feature posting: ${options.featureType}`);
+      logger.info(`Options: ${JSON.stringify(options)}`);
+
+      // Ensure state manager is initialized
+      if (!this.isRunning) {
+        await stateManager.initialize();
+      }
+
+      // Step 1: Get current price data
+      const priceData = await this.fetchPriceData();
+      if (priceData.length === 0) {
+        logger.warn("No price data available for feature posting");
+        return;
+      }
+
+      // Step 2: Import featureManager and get features by type
+      const { featureManager } = await import("../services/featureManager");
+      const detectedFeatures = await featureManager.getFeaturesByType(
+        options.featureType as any,
+        priceData
+      );
+
+      if (detectedFeatures.length === 0) {
+        logger.warn(`No ${options.featureType} features detected`);
+        return;
+      }
+
+      // Step 3: Filter features if token specified
+      let targetFeature = detectedFeatures[0];
+      if (options.token) {
+        const tokenSpecificFeature = detectedFeatures.find(
+          (feature) =>
+            feature.token &&
+            (feature.token.symbol.toLowerCase() ===
+              options.token!.toLowerCase() ||
+              feature.token.id.toLowerCase() === options.token!.toLowerCase())
+        );
+
+        if (tokenSpecificFeature) {
+          targetFeature = tokenSpecificFeature;
+          logger.info(`📌 Targeting specific token: ${options.token}`);
+        } else {
+          logger.warn(
+            `❌ Token ${options.token} not found in ${options.featureType} features`
+          );
+          return;
+        }
+      }
+
+      if (!targetFeature) {
+        logger.error("❌ No target feature found");
+        return;
+      }
+
+      // Step 4: Check for duplicates and rate limits (unless forced or test mode)
+      if (!options.forcePost && !options.testMode) {
+        if (
+          stateManager.isDuplicateFeature(
+            targetFeature.type,
+            targetFeature.token?.symbol
+          )
+        ) {
+          logger.warn(
+            `⏭️ Skipping duplicate ${options.featureType} feature. Use --force to override.`
+          );
+          return;
+        }
+
+        if (!stateManager.canPostTweet()) {
+          const rateLimitStatus = stateManager.getTwitterRateLimitStatus();
+          logger.warn(
+            `⏳ Twitter rate limit reached: ${rateLimitStatus.current}/${rateLimitStatus.max} daily tweets used. ` +
+              `Resets at ${rateLimitStatus.resetTime.toLocaleTimeString()}. Use --testMode to override.`
+          );
+          return;
+        }
+      }
+
+      // Step 5: Generate analysis and post
+      const { aiAnalyzer } = await import("../services/aiAnalyzer");
+
+      // Convert feature to surge-like format for existing AI analyzer
+      const surgeData = this.convertFeatureToSurgeFormat(targetFeature);
+      const analysis = await aiAnalyzer.analyzeSurge(surgeData);
+
+      if (options.testMode) {
+        this.logTestFeature(targetFeature, analysis);
+      } else {
+        const enhancedToken = this.tryGetEnhancedTokenData(surgeData.token);
+        const tweetId = await twitterBot.postSurgeTweet(
+          surgeData,
+          analysis,
+          undefined,
+          enhancedToken
+        );
+
+        await stateManager.recordProcessedFeature(
+          targetFeature.id,
+          targetFeature.type,
+          targetFeature.token?.symbol,
+          targetFeature.significance,
+          tweetId
+        );
+        await stateManager.incrementTweetCount();
+
+        logger.info(`✅ Posted ${options.featureType} feature successfully`);
+      }
+
+      const duration = Date.now() - startTime;
+      logger.info(`✅ Manual feature post completed in ${duration}ms`);
+    } catch (error) {
+      logger.error("❌ Manual feature posting failed:", error);
+      throw error;
+    }
+  }
+
+  /**
+   * Convert feature to surge format for compatibility with existing systems
+   */
+  private convertFeatureToSurgeFormat(feature: any): any {
+    const baseData = {
+      token: feature.token || {
+        id: "unknown",
+        symbol: "MARKET",
+        name: "Market",
+        current_price: 0,
+        price_change_1h: 0,
+        price_change_24h: 0,
+        volume_24h: 0,
+        market_cap: 0,
+        last_updated: new Date(),
+      },
+      surgePercentage: 0,
+      timeframe: "1hour" as const,
+      volumeIncrease: 1,
+      timestamp: feature.timestamp,
+      significance: feature.significance,
+      direction: "up" as const,
+    };
+
+    // Customize based on feature type
+    switch (feature.type) {
+      case "price_surge":
+        return {
+          ...baseData,
+          surgePercentage: feature.surgePercentage,
+          direction: feature.direction,
+          timeframe: feature.timeframe,
+          volumeIncrease: feature.volumeIncrease,
+        };
+      case "volume_spike":
+        return {
+          ...baseData,
+          surgePercentage: feature.volumeIncreasePercentage,
+          volumeIncrease: feature.volumeIncreasePercentage / 100,
+        };
+      case "market_trend":
+        return {
+          ...baseData,
+          surgePercentage: feature.marketCapChange,
+          direction: feature.marketCapChange > 0 ? "up" : "down",
+        };
+      default:
+        return baseData;
+    }
+  }
+
+  /**
+   * Test mode - log what feature would be posted
+   */
+  private logTestFeature(feature: any, analysis: any): void {
+    logger.info(`\n🧪 TEST MODE - Would post this ${feature.type} feature:`);
+    logger.info("─".repeat(50));
+
+    const content = this.generateFeatureContent(feature);
+    console.log(content);
+    logger.info("─".repeat(50));
+    logger.info(`📊 Feature Details: ${JSON.stringify(feature, null, 2)}`);
+    logger.info(`📊 Analysis: ${JSON.stringify(analysis, null, 2)}`);
+  }
+
+  /**
+   * Generate content for different feature types
+   */
+  private generateFeatureContent(feature: any): string {
+    switch (feature.type) {
+      case "price_surge":
+        return (
+          `🚀 $${feature.token.symbol} ${
+            feature.direction === "up" ? "SURGE" : "DROP"
+          } ALERT!\n\n` +
+          `📈 ${
+            feature.direction === "up" ? "+" : ""
+          }${feature.surgePercentage.toFixed(2)}% in ${feature.timeframe}\n` +
+          `💰 Current Price: $${feature.token.current_price.toLocaleString()}\n` +
+          `🔍 Significance: ${feature.significance}\n\n` +
+          `#Crypto #${
+            feature.direction === "up" ? "PriceSurge" : "PriceDrop"
+          } #${feature.token.symbol}`
+        );
+
+      case "volume_spike":
+        return (
+          `📊 $${feature.token.symbol} VOLUME SPIKE!\n\n` +
+          `🔥 Volume increased by ${feature.volumeIncreasePercentage.toFixed(
+            0
+          )}%\n` +
+          `💰 Current Volume: $${feature.currentVolume.toLocaleString()}\n` +
+          `📈 Unusual trading activity detected\n\n` +
+          `#Crypto #VolumeSpike #${feature.token.symbol}`
+        );
+
+      case "market_trend":
+        return (
+          `🌊 MARKET TREND ALERT!\n\n` +
+          `📈 ${feature.trendType.replace("_", " ").toUpperCase()} detected\n` +
+          `🎯 ${feature.affectedTokens.length} tokens affected\n` +
+          `📊 Average change: ${
+            feature.marketCapChange > 0 ? "+" : ""
+          }${feature.marketCapChange.toFixed(2)}%\n\n` +
+          `#Crypto #MarketTrend #${feature.trendType}`
+        );
+
+      default:
+        return (
+          `🎯 ${feature.name}\n\n` +
+          `📊 Feature: ${feature.type}\n` +
+          `🔍 Significance: ${feature.significance}\n` +
+          `⏰ Detected: ${feature.timestamp.toISOString()}\n\n` +
+          `#Crypto #${feature.type}`
+        );
+    }
+  }
+
+  /**
    * Manual trigger for testing purposes
    */
   public async manualTrigger(): Promise<void> {
@@ -659,6 +1061,67 @@ export class BotOrchestrator {
 
     logger.info("Manual detection cycle triggered");
     await this.executeDetectionCycle();
+  }
+
+  /**
+   * Generate and post weekly hot projects
+   */
+  public async postWeeklyHotProjects(): Promise<string | undefined> {
+    try {
+      logger.info("🔥 Starting weekly hot projects posting...");
+
+      const { weeklyHotProjectsService } = await import(
+        "../services/weeklyHotProjectsService"
+      );
+      const { TwitterApi } = await import("twitter-api-v2");
+      const { config } = await import("../config");
+
+      // Generate the weekly hot projects post
+      const result =
+        await weeklyHotProjectsService.generateWeeklyHotProjectsPost();
+
+      // Create Twitter client
+      const twitterClient = new TwitterApi({
+        appKey: config.twitter.consumerKey,
+        appSecret: config.twitter.consumerSecret,
+        accessToken: config.twitter.accessToken,
+        accessSecret: config.twitter.accessSecret,
+      });
+
+      // Prepare tweet options
+      const tweetOptions: any = { text: result.tweetText };
+
+      // Upload image if available
+      if (result.imagePath) {
+        const fs = require("fs");
+        if (fs.existsSync(result.imagePath)) {
+          logger.info(
+            `📷 Uploading weekly hot projects chart: ${result.imagePath}`
+          );
+          const mediaId = await twitterClient.v1.uploadMedia(result.imagePath);
+          tweetOptions.media = { media_ids: [mediaId] };
+          logger.info(`✅ Chart uploaded with media ID: ${mediaId}`);
+        }
+      }
+
+      // Post the tweet
+      const finalResult = await twitterClient.v2.tweet(tweetOptions);
+
+      logger.info(
+        `✅ Weekly hot projects posted successfully! Tweet ID: ${finalResult.data?.id}`
+      );
+      logger.info(
+        `📊 Featured ${result.projects.length} projects with avg gain: ${(
+          result.projects.reduce((sum, p) => sum + p.change7d, 0) /
+          result.projects.length
+        ).toFixed(1)}%`
+      );
+
+      return finalResult.data?.id;
+    } catch (error) {
+      logger.error("Failed to post weekly hot projects:", error);
+      throw error;
+    }
   }
 
   /**

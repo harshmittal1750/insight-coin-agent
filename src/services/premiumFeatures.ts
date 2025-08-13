@@ -130,7 +130,8 @@ export class PremiumFeatures {
     surge: SurgeDetection
   ): Promise<PremiumContent> {
     const enhanced = await enhancedAnalyzer.generateEnhancedAnalysis(surge);
-    const charts = await chartGenerator.generateChartSuite(surge);
+    // TODO: Implement chart suite generation
+    const charts: any[] = []; // await chartGenerator.generateChartSuite(surge);
 
     const tradingSignals = this.generateTradingSignals(surge, enhanced);
 
@@ -156,7 +157,8 @@ export class PremiumFeatures {
     surge: SurgeDetection
   ): Promise<PremiumContent> {
     const enhanced = await enhancedAnalyzer.generateEnhancedAnalysis(surge);
-    const charts = await chartGenerator.generateChartSuite(surge);
+    // TODO: Implement chart suite generation
+    const charts: any[] = []; // await chartGenerator.generateChartSuite(surge);
     const tradingSignals = this.generateTradingSignals(surge, enhanced);
 
     // Simulate advanced on-chain data
@@ -193,7 +195,8 @@ export class PremiumFeatures {
     surge: SurgeDetection
   ): Promise<PremiumContent> {
     const enhanced = await enhancedAnalyzer.generateEnhancedAnalysis(surge);
-    const charts = await chartGenerator.generateChartSuite(surge);
+    // TODO: Implement chart suite generation
+    const charts: any[] = []; // await chartGenerator.generateChartSuite(surge);
     const tradingSignals = this.generateAdvancedTradingSignals(surge, enhanced);
 
     // Advanced alpha features
