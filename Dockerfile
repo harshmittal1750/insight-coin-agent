@@ -14,6 +14,7 @@ RUN apt-get update && apt-get install -y \
     libjpeg-dev \
     libgif-dev \
     librsvg2-dev \
+    curl \
     && rm -rf /var/lib/apt/lists/*
 
 # Create logs directory
@@ -35,9 +36,9 @@ RUN npm run build
 # Clean up dev dependencies after build to reduce image size
 RUN npm prune --production
 
-# Create non-root user
-RUN addgroup -g 1001 -S nodejs && \
-    adduser -S botuser -u 1001
+# Create non-root user (Debian syntax)
+RUN groupadd -r nodejs && \
+    useradd -r -g nodejs botuser
 
 # Set ownership of directories
 RUN chown -R botuser:nodejs /app/logs /app/state
@@ -45,12 +46,8 @@ RUN chown -R botuser:nodejs /app/logs /app/state
 # Switch to non-root user
 USER botuser
 
-# Expose port for health checks
+# Expose port for Railway
 EXPOSE 3000
-
-# Health check
-HEALTHCHECK --interval=60s --timeout=10s --start-period=30s --retries=3 \
-  CMD curl -f http://localhost:3000/health || exit 1
 
 # Default command
 CMD ["npm", "start"] 
