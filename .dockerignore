@@ -1,0 +1,41 @@
+# Node modules (will be installed in container)
+node_modules/
+
+# Build output (will be generated in container)
+dist/
+
+# Development files
+*.md
+.git/
+.gitignore
+.env*
+!env.example
+
+# Local development
+logs/
+state/
+charts/
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Test files
+*.test.js
+*.test.ts
+test/
+coverage/
+
+# Documentation
+docs/
+README-*.md
+
+# Development scripts
+test-*.js

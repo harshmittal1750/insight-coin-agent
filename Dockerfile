@@ -1,8 +1,20 @@
-# Use Node.js 18 LTS
-FROM node:18-alpine
+# Use Node.js 18 LTS with full system
+FROM node:18
 
 # Set working directory
 WORKDIR /app
+
+# Install system dependencies required for canvas
+RUN apt-get update && apt-get install -y \
+    python3 \
+    python3-pip \
+    build-essential \
+    libcairo2-dev \
+    libpango1.0-dev \
+    libjpeg-dev \
+    libgif-dev \
+    librsvg2-dev \
+    && rm -rf /var/lib/apt/lists/*
 
 # Create logs directory
 RUN mkdir -p logs state
