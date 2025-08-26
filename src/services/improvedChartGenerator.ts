@@ -20,10 +20,18 @@ try {
     Chart.register(...registerables);
   }
 } catch (error) {
-  console.warn(
-    "⚠️ Chart.js dependencies not available:",
-    error instanceof Error ? error.message : "Unknown error"
-  );
+  const isRailway =
+    process.env.RAILWAY_ENVIRONMENT || process.env.NIXPACKS_BUILD;
+  if (!isRailway) {
+    console.warn(
+      "⚠️ Chart.js dependencies not available:",
+      error instanceof Error ? error.message : "Unknown error"
+    );
+  } else {
+    console.log(
+      "📊 Chart.js disabled in Railway environment (optional dependency)"
+    );
+  }
 }
 import { writeFileSync, mkdirSync, existsSync } from "fs";
 import { join } from "path";
