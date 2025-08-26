@@ -44,9 +44,10 @@ export const TRADING_PLATFORMS = {
  */
 export interface EnhancedTokenInfo {
   network?: string | undefined;
-  address?: string | undefined;
-  pool_address?: string | undefined;
+  address?: string | undefined; // Token contract address (what users need)
+  pool_address?: string | undefined; // DEX pool address (for charts/trading)
   dex_id?: string | undefined;
+  token_contract?: string | undefined; // Explicit token contract for EVM chains
 }
 
 /**
@@ -112,6 +113,62 @@ export function extractContractFromTokenId(tokenId: string): string | null {
 }
 
 /**
+ * Extract token contract address from enhanced token data
+ * This tries to get the actual token contract, not the pool address
+ */
+export async function getTokenContractAddress(
+  enhancedInfo: EnhancedTokenInfo,
+  tokenSymbol: string
+): Promise<string | null> {
+  if (!enhancedInfo.network || !enhancedInfo.address) {
+    return null;
+  }
+
+  const network = enhancedInfo.network.toLowerCase();
+  
+  // For EVM chains, we need to get the actual token contract from the pool
+  if (isEvmNetwork(network) && enhancedInfo.pool_address) {
+    try {
+      // Import geckoTerminalAPI to get pool info
+      const { geckoTerminalAPI } = await import("../services/geckoTerminalApi");
+      const poolInfo = await geckoTerminalAPI.getPoolInfo(network, enhancedInfo.pool_address);
+      
+      if (poolInfo?.data?.attributes?.base_token_price_usd && 
+          poolInfo.data.relationships?.base_token?.data?.id) {
+        // Extract token contract from base_token ID
+        const baseTokenId = poolInfo.data.relationships.base_token.data.id;
+        const tokenContract = extractContractFromTokenId(baseTokenId);
+        if (tokenContract) {
+          return tokenContract;
+        }
+      }
+      
+      // Fallback: try quote token if base token doesn't match
+      if (poolInfo?.data?.relationships?.quote_token?.data?.id) {
+        const quoteTokenId = poolInfo.data.relationships.quote_token.data.id;
+        const tokenContract = extractContractFromTokenId(quoteTokenId);
+        if (tokenContract) {
+          return tokenContract;
+        }
+      }
+    } catch (error) {
+      console.warn(`Failed to get token contract for ${tokenSymbol}:`, error);
+    }
+  }
+
+  // For Solana or if we can't get pool info, return the address as-is
+  return enhancedInfo.address;
+}
+
+/**
+ * Check if network is EVM-based
+ */
+export function isEvmNetwork(network: string): boolean {
+  const evmNetworks = ['eth', 'ethereum', 'base', 'arbitrum', 'polygon_pos', 'polygon', 'bsc', 'avax', 'optimism'];
+  return evmNetworks.includes(network.toLowerCase());
+}
+
+/**
  * Get comprehensive enhanced token data
  */
 export function getEnhancedTokenInfo(
@@ -127,7 +184,8 @@ export function getEnhancedTokenInfo(
       return {
         network,
         address,
-        pool_address: address, // Might be pool address for DEX tokens
+        pool_address: address, // This might be pool address for DEX tokens
+        token_contract: undefined, // Will be resolved later for EVM chains
       };
     }
   }

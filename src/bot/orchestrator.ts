@@ -6,7 +6,7 @@ import { stateManager } from "../services/stateManager";
 // Thread functionality removed as not currently needed
 // import { threadPublisher } from "../services/threadPublisher";
 import { premiumFeatures } from "../services/premiumFeatures";
-import { plotlyChartGenerator } from "../services/plotlyChartGenerator";
+// Chart generation removed for faster deployment
 import { featureManager } from "../services/featureManager";
 import { config } from "../config";
 import {
@@ -174,8 +174,7 @@ export class BotOrchestrator {
         );
       });
 
-      // Clean up old charts while we're at it
-      plotlyChartGenerator.cleanupOldCharts(24);
+      // Chart generation removed for faster deployment
 
       return result.tokens;
     } catch (error) {
@@ -352,91 +351,9 @@ export class BotOrchestrator {
           analysis = aiAnalyzer.generateFallbackAnalysis(surge);
         }
 
-        // Try to generate chart if this is a DEX token with pool data
+        // Chart generation removed for faster deployment - tweets will be text-only
         let chartResult = null;
-        try {
-          const enhancedToken = this.tryGetEnhancedTokenData(surge.token);
-          if (enhancedToken?.network && enhancedToken?.pool_address) {
-            logger.info(`📊 Generating chart for ${surge.token.symbol}...`);
-
-            // Generate awesome Plotly chart first
-            try {
-              chartResult = await plotlyChartGenerator.generateSurgeChart(
-                enhancedToken.network,
-                enhancedToken.pool_address,
-                surge.token.symbol,
-                {
-                  startTime: new Date(Date.now() - 24 * 60 * 60 * 1000), // 24 hours ago
-                  endTime: new Date(),
-                  startPrice:
-                    surge.token.current_price *
-                    (1 - surge.surgePercentage / 100),
-                  currentPrice: surge.token.current_price,
-                  percentChange: surge.surgePercentage,
-                }
-              );
-            } catch (plotlyChartError) {
-              logger.warn("Plotly chart generator failed, trying fallbacks...");
-              // Fallback to improved chart generator
-              try {
-                const { improvedChartGenerator } = await import(
-                  "../services/improvedChartGenerator"
-                );
-                chartResult = await improvedChartGenerator.generateSurgeChart(
-                  enhancedToken.network,
-                  enhancedToken.pool_address,
-                  surge.token.symbol,
-                  {
-                    startTime: new Date(Date.now() - 24 * 60 * 60 * 1000),
-                    endTime: new Date(),
-                    startPrice:
-                      surge.token.current_price *
-                      (1 - surge.surgePercentage / 100),
-                    currentPrice: surge.token.current_price,
-                    percentChange: surge.surgePercentage,
-                  }
-                );
-                logger.info("✅ Improved chart generator fallback succeeded");
-              } catch (improvedError) {
-                // Final fallback to original chart generator
-                try {
-                  const { chartGenerator } = await import(
-                    "../services/chartGenerator"
-                  );
-                  chartResult = await chartGenerator.generateSurgeChart(
-                    enhancedToken.network,
-                    enhancedToken.pool_address,
-                    surge.token.symbol,
-                    {
-                      startTime: new Date(Date.now() - 24 * 60 * 60 * 1000),
-                      endTime: new Date(),
-                      startPrice:
-                        surge.token.current_price *
-                        (1 - surge.surgePercentage / 100),
-                      currentPrice: surge.token.current_price,
-                      percentChange: surge.surgePercentage,
-                    }
-                  );
-                  logger.info("✅ Original chart generator fallback succeeded");
-                } catch (finalError) {
-                  logger.warn("All chart generators failed:", finalError);
-                }
-              }
-            }
-
-            if (chartResult) {
-              logger.info(`✅ Chart generated: ${chartResult.filename}`);
-            } else {
-              logger.info("📊 No chart generated, continuing without image");
-            }
-          }
-        } catch (chartError) {
-          logger.warn(
-            `Failed to generate chart for ${surge.token.symbol}:`,
-            chartError
-          );
-          // Continue without chart - this is not critical
-        }
+        // Chart generation disabled - proceeding without charts for faster deployment
 
         // Post tweet (with chart if available)
         try {
@@ -444,7 +361,7 @@ export class BotOrchestrator {
           const tweetId = await twitterBot.postSurgeTweet(
             surge,
             analysis,
-            chartResult?.imagePath,
+            undefined, // No chart images
             enhancedToken
           );
 

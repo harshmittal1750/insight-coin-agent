@@ -47,7 +47,10 @@ export class TwitterBot {
     enhancedData?: any
   ): Promise<string> {
     try {
-      const tweetData = this.generateHighQualityTweetContent(surge, analysis);
+      const tweetData = await this.generateHighQualityTweetContent(
+        surge,
+        analysis
+      );
 
       logger.info(
         `Posting tweet for ${surge.token.symbol}: ${tweetData.content.substring(
@@ -112,10 +115,10 @@ export class TwitterBot {
    * @param analysis AI analysis of the surge
    * @returns Formatted tweet data optimized for engagement
    */
-  private generateHighQualityTweetContent(
+  private async generateHighQualityTweetContent(
     surge: SurgeDetection,
     analysis: AIAnalysis
-  ): TweetData {
+  ): Promise<TweetData> {
     const { token, surgePercentage, timeframe, significance } = surge;
 
     // Get enhanced token information using shared utilities
@@ -154,8 +157,40 @@ export class TwitterBot {
 
       // Add contract address if available and space permits
       if (enhancedInfo.address && enhancedInfo.address !== "unknown") {
-        const fullAddress = shortenAddress(enhancedInfo.address, true); // Use full address
-        content += `\n📋 ${fullAddress}`;
+        // For EVM chains, try to get the actual token contract address
+        let displayAddress = enhancedInfo.address;
+
+        // Import token utilities
+        const { getTokenContractAddress, isEvmNetwork } = await import(
+          "../utils/tokenUtils"
+        );
+
+        if (enhancedInfo.network && isEvmNetwork(enhancedInfo.network)) {
+          try {
+            const tokenContract = await getTokenContractAddress(
+              enhancedInfo,
+              surge.token.symbol
+            );
+            if (tokenContract && tokenContract !== enhancedInfo.address) {
+              displayAddress = tokenContract;
+              logger.info(
+                `🔍 Resolved token contract: ${tokenContract} for ${surge.token.symbol}`
+              );
+            }
+          } catch (error) {
+            logger.warn(
+              `Failed to resolve token contract for ${surge.token.symbol}:`,
+              error
+            );
+          }
+        }
+
+        const fullAddress = shortenAddress(displayAddress, true); // Use full address
+        const networkLabel =
+          enhancedInfo.network && isEvmNetwork(enhancedInfo.network)
+            ? "Contract"
+            : "Address";
+        content += `\n📋 ${networkLabel}: ${fullAddress}`;
       }
       content += `\n`;
     }

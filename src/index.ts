@@ -429,9 +429,7 @@ class CryptoSurgeBot {
       const { enhancedPriceFetcher } = await import(
         "./services/enhancedPriceFetcher"
       );
-      const { plotlyChartGenerator } = await import(
-        "./services/plotlyChartGenerator"
-      );
+      // Chart generation removed for faster deployment
       const { geckoTerminalAPI } = await import("./services/geckoTerminalApi");
 
       // Get some enhanced token data for testing
@@ -479,43 +477,10 @@ class CryptoSurgeBot {
 
           try {
             // Test chart generation
-            const chartResult = await plotlyChartGenerator.generateTokenChart(
-              network,
-              poolAddress,
-              token.symbol || "UNKNOWN",
-              {
-                width: 800,
-                height: 600,
-                timeframe: "hour",
-                periods: 24,
-                showVolume: true,
-                title: `${token.symbol || "UNKNOWN"} Test Chart`,
-                subtitle: `${network.toUpperCase()} • Market Cap: $${(
-                  (token.market_cap || 0) / 1000000
-                ).toFixed(2)}M`,
-              }
+            // Chart generation removed for faster deployment
+            console.log(
+              "   📊 Chart generation disabled for faster deployment"
             );
-
-            if (chartResult) {
-              console.log(`   ✅ Chart generated: ${chartResult.filename}`);
-              console.log(`   📊 Data points: ${chartResult.chartData.length}`);
-              console.log(
-                `   📈 Price change: ${chartResult.priceChangePercent.toFixed(
-                  2
-                )}%`
-              );
-              console.log(
-                `   🔝 Highest: $${chartResult.highestPrice.toFixed(8)}`
-              );
-              console.log(
-                `   🔻 Lowest: $${chartResult.lowestPrice.toFixed(8)}`
-              );
-              console.log(`   📁 File: ${chartResult.imagePath}`);
-            } else {
-              console.log(
-                `   ❌ Chart generation failed - no OHLCV data available`
-              );
-            }
           } catch (error) {
             console.log(
               `   ❌ Chart generation error: ${

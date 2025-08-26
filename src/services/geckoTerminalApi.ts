@@ -678,9 +678,31 @@ export class GeckoTerminalAPI {
         scoreB += (b.transactions_24h.buys + b.transactions_24h.sells) * 0.1;
       }
 
-      return scoreB - scoreA;
-    });
+          return scoreB - scoreA;
+  });
+}
+
+/**
+ * Get detailed information about a specific pool
+ */
+public async getPoolInfo(
+  network: string,
+  poolAddress: string,
+  include?: string[]
+): Promise<any> {
+  try {
+    let url = `/networks/${network}/pools/${poolAddress}`;
+    if (include && include.length > 0) {
+      url += `?include=${include.join(",")}`;
+    }
+
+    const response = await this.client.get(url);
+    return response.data;
+  } catch (error) {
+    logger.error(`Failed to fetch pool info for ${network}/${poolAddress}:`, error);
+    return null;
   }
+}
 }
 
 // Singleton instance
