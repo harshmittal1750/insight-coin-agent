@@ -40,23 +40,87 @@ export class StateManager {
    * Check if a surge has been processed recently to prevent duplicates
    * @param tokenSymbol Token symbol to check
    * @param surgePercentage Current surge percentage
+   * @param direction Direction of the surge (up/down)
    * @returns True if this is a duplicate that should be skipped
    */
   public isDuplicateSurge(
     tokenSymbol: string,
-    surgePercentage: number
+    surgePercentage: number,
+    direction?: "up" | "down"
   ): boolean {
     const cutoffTime = subHours(new Date(), this.duplicatePreventionHours);
 
-    const recentSurge = this.state.processedSurges.find(
-      (surge) =>
-        surge.tokenSymbol === tokenSymbol &&
-        isAfter(surge.timestamp, cutoffTime)
-    );
+    // Enhanced duplicate detection with multiple criteria
+    const recentSurge = this.state.processedSurges.find((surge) => {
+      if (surge.tokenSymbol !== tokenSymbol) return false;
+      if (!isAfter(surge.timestamp, cutoffTime)) return false;
+
+      // If we have direction info, use smarter duplicate detection
+      if (direction && surge.surgePercentage !== undefined) {
+        const surgeDirection = surge.surgePercentage >= 0 ? "up" : "down";
+        const currentDirection = direction;
+
+        // Same token, same direction within time window = duplicate
+        if (surgeDirection === currentDirection) {
+          // For same direction, check if magnitudes are similar (within 15% difference)
+          const magnitudeDiff = Math.abs(
+            Math.abs(surgePercentage) - Math.abs(surge.surgePercentage)
+          );
+          if (magnitudeDiff < 15) {
+            // Within 15% magnitude difference = duplicate
+            return true;
+          }
+          // If magnitude is very different, allow it (e.g., -10% then -50% crash)
+          return false;
+        }
+
+        // Different directions: use shorter time window (2 hours instead of 4)
+        const shorterCutoff = subHours(
+          new Date(),
+          Math.max(2, this.duplicatePreventionHours / 2)
+        );
+        if (isAfter(surge.timestamp, shorterCutoff)) {
+          // Recent opposite direction - allow but log it
+          logger.info(
+            `🔄 Allowing opposite direction for ${tokenSymbol}: ` +
+              `Previous ${surgeDirection} (${surge.surgePercentage.toFixed(2)}%) -> ` +
+              `Current ${currentDirection} (${surgePercentage.toFixed(2)}%)`
+          );
+          return false; // Allow opposite direction
+        }
+
+        return false; // Different directions after time window = allow
+      }
+
+      // Fallback: check if surge magnitude is similar (within 10% difference)
+      if (surge.surgePercentage !== undefined) {
+        const magnitudeDiff = Math.abs(
+          Math.abs(surgePercentage) - Math.abs(surge.surgePercentage)
+        );
+        if (magnitudeDiff < 10) {
+          // Within 10% magnitude difference
+          return true;
+        }
+      }
+
+      // Default: same token within time window (conservative approach)
+      return true;
+    });
 
     if (recentSurge) {
+      const recentDirection =
+        recentSurge.surgePercentage >= 0 ? "surge" : "crash";
+      const currentDirectionText =
+        direction === "up"
+          ? "surge"
+          : direction === "down"
+            ? "crash"
+            : "movement";
+
       logger.info(
-        `Duplicate surge detected for ${tokenSymbol}. Last processed: ${recentSurge.timestamp.toISOString()}`
+        `Duplicate ${currentDirectionText} detected for ${tokenSymbol}. ` +
+          `Last ${recentDirection}: ${recentSurge.timestamp.toISOString()} ` +
+          `(${recentSurge.surgePercentage?.toFixed(2)}% vs current ${surgePercentage.toFixed(2)}%)`
       );
       return true;
     }
@@ -69,24 +133,39 @@ export class StateManager {
    * @param tokenSymbol Token symbol
    * @param surgePercentage Surge percentage
    * @param tweetId Optional tweet ID if posted
+   * @param direction Direction of the surge
    */
   public async recordProcessedSurge(
     tokenSymbol: string,
     surgePercentage: number,
-    tweetId?: string
+    tweetId?: string,
+    direction?: "up" | "down"
   ): Promise<void> {
+    const uniqueId = `${tokenSymbol}_${direction || "unknown"}_${Math.abs(surgePercentage).toFixed(1)}_${Date.now()}`;
+
     const processedSurge: ProcessedSurge = {
       tokenSymbol,
       timestamp: new Date(),
       surgePercentage,
       tweetId,
+      direction,
+      uniqueId,
     };
 
     this.state.processedSurges.push(processedSurge);
     this.cleanupOldSurges();
 
     await this.saveState();
-    logger.info(`Recorded processed surge for ${tokenSymbol}`);
+
+    const directionText =
+      direction === "up"
+        ? "surge"
+        : direction === "down"
+          ? "crash"
+          : "movement";
+    logger.info(
+      `📝 Recorded processed ${directionText} for ${tokenSymbol} (${surgePercentage.toFixed(2)}%)`
+    );
   }
 
   /**

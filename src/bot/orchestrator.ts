@@ -300,9 +300,13 @@ export class BotOrchestrator {
     const validSurges: SurgeDetection[] = [];
 
     for (const surge of surges) {
-      // Check for duplicates
+      // Check for duplicates with direction awareness
       if (
-        stateManager.isDuplicateSurge(surge.token.symbol, surge.surgePercentage)
+        stateManager.isDuplicateSurge(
+          surge.token.symbol,
+          surge.surgePercentage,
+          surge.direction
+        )
       ) {
         logDuplicateSkipped(surge.token.symbol, new Date());
         continue;
@@ -369,7 +373,8 @@ export class BotOrchestrator {
           await stateManager.recordProcessedSurge(
             surge.token.symbol,
             surge.surgePercentage,
-            tweetId
+            tweetId,
+            surge.direction
           );
 
           // Increment tweet counter
@@ -388,7 +393,9 @@ export class BotOrchestrator {
           // Still record as processed to avoid retry loops
           await stateManager.recordProcessedSurge(
             surge.token.symbol,
-            surge.surgePercentage
+            surge.surgePercentage,
+            undefined,
+            surge.direction
           );
         }
       } catch (error) {
@@ -479,9 +486,14 @@ export class BotOrchestrator {
             const testSurgePercentage = Math.abs(token.price_change_1h);
 
             // Skip if this token was recently posted (unless forced)
+            const direction = token.price_change_1h >= 0 ? "up" : "down";
             if (
               !options.forcePost &&
-              stateManager.isDuplicateSurge(token.symbol, testSurgePercentage)
+              stateManager.isDuplicateSurge(
+                token.symbol,
+                testSurgePercentage,
+                direction
+              )
             ) {
               logger.info(
                 `⏭️ Skipping ${token.symbol} (${token.price_change_1h.toFixed(
@@ -541,7 +553,8 @@ export class BotOrchestrator {
           options.token &&
           stateManager.isDuplicateSurge(
             targetSurge.token.symbol,
-            targetSurge.surgePercentage
+            targetSurge.surgePercentage,
+            targetSurge.direction
           )
         ) {
           logDuplicateSkipped(targetSurge.token.symbol, new Date());
@@ -581,7 +594,8 @@ export class BotOrchestrator {
           await stateManager.recordProcessedSurge(
             targetSurge.token.symbol,
             targetSurge.surgePercentage,
-            tweetId
+            tweetId,
+            targetSurge.direction
           );
           await stateManager.incrementTweetCount();
         }
@@ -614,7 +628,8 @@ export class BotOrchestrator {
           await stateManager.recordProcessedSurge(
             targetSurge.token.symbol,
             targetSurge.surgePercentage,
-            tweetId
+            tweetId,
+            targetSurge.direction
           );
           await stateManager.incrementTweetCount();
 

@@ -148,6 +148,8 @@ export interface ProcessedSurge {
   timestamp: Date;
   surgePercentage: number;
   tweetId: string | undefined;
+  direction?: "up" | "down" | undefined;
+  uniqueId?: string | undefined; // For preventing exact duplicates
 }
 
 // Feature scheduling configuration

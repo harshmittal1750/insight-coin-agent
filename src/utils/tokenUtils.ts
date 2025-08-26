@@ -125,16 +125,21 @@ export async function getTokenContractAddress(
   }
 
   const network = enhancedInfo.network.toLowerCase();
-  
+
   // For EVM chains, we need to get the actual token contract from the pool
   if (isEvmNetwork(network) && enhancedInfo.pool_address) {
     try {
       // Import geckoTerminalAPI to get pool info
       const { geckoTerminalAPI } = await import("../services/geckoTerminalApi");
-      const poolInfo = await geckoTerminalAPI.getPoolInfo(network, enhancedInfo.pool_address);
-      
-      if (poolInfo?.data?.attributes?.base_token_price_usd && 
-          poolInfo.data.relationships?.base_token?.data?.id) {
+      const poolInfo = await geckoTerminalAPI.getPoolInfo(
+        network,
+        enhancedInfo.pool_address
+      );
+
+      if (
+        poolInfo?.data?.attributes?.base_token_price_usd &&
+        poolInfo.data.relationships?.base_token?.data?.id
+      ) {
         // Extract token contract from base_token ID
         const baseTokenId = poolInfo.data.relationships.base_token.data.id;
         const tokenContract = extractContractFromTokenId(baseTokenId);
@@ -142,7 +147,7 @@ export async function getTokenContractAddress(
           return tokenContract;
         }
       }
-      
+
       // Fallback: try quote token if base token doesn't match
       if (poolInfo?.data?.relationships?.quote_token?.data?.id) {
         const quoteTokenId = poolInfo.data.relationships.quote_token.data.id;
@@ -164,7 +169,17 @@ export async function getTokenContractAddress(
  * Check if network is EVM-based
  */
 export function isEvmNetwork(network: string): boolean {
-  const evmNetworks = ['eth', 'ethereum', 'base', 'arbitrum', 'polygon_pos', 'polygon', 'bsc', 'avax', 'optimism'];
+  const evmNetworks = [
+    "eth",
+    "ethereum",
+    "base",
+    "arbitrum",
+    "polygon_pos",
+    "polygon",
+    "bsc",
+    "avax",
+    "optimism",
+  ];
   return evmNetworks.includes(network.toLowerCase());
 }
 
