@@ -358,22 +358,56 @@ export class BotOrchestrator {
           const enhancedToken = this.tryGetEnhancedTokenData(surge.token);
           if (enhancedToken?.network && enhancedToken?.pool_address) {
             logger.info(`📊 Generating chart for ${surge.token.symbol}...`);
-            chartResult = await improvedChartGenerator.generateSurgeChart(
-              enhancedToken.network,
-              enhancedToken.pool_address,
-              surge.token.symbol,
-              {
-                startTime: new Date(Date.now() - 24 * 60 * 60 * 1000), // 24 hours ago
-                endTime: new Date(),
-                startPrice:
-                  surge.token.current_price * (1 - surge.surgePercentage / 100),
-                currentPrice: surge.token.current_price,
-                percentChange: surge.surgePercentage,
+
+            // Try improved chart generator first
+            try {
+              chartResult = await improvedChartGenerator.generateSurgeChart(
+                enhancedToken.network,
+                enhancedToken.pool_address,
+                surge.token.symbol,
+                {
+                  startTime: new Date(Date.now() - 24 * 60 * 60 * 1000), // 24 hours ago
+                  endTime: new Date(),
+                  startPrice:
+                    surge.token.current_price *
+                    (1 - surge.surgePercentage / 100),
+                  currentPrice: surge.token.current_price,
+                  percentChange: surge.surgePercentage,
+                }
+              );
+            } catch (improvedChartError) {
+              logger.warn(
+                "Improved chart generator failed, trying fallback..."
+              );
+              // Fallback to original chart generator
+              try {
+                const { chartGenerator } = await import(
+                  "../services/chartGenerator"
+                );
+                chartResult = await chartGenerator.generateSurgeChart(
+                  enhancedToken.network,
+                  enhancedToken.pool_address,
+                  surge.token.symbol,
+                  {
+                    startTime: new Date(Date.now() - 24 * 60 * 60 * 1000),
+                    endTime: new Date(),
+                    startPrice:
+                      surge.token.current_price *
+                      (1 - surge.surgePercentage / 100),
+                    currentPrice: surge.token.current_price,
+                    percentChange: surge.surgePercentage,
+                  }
+                );
+                logger.info("✅ Fallback chart generator succeeded");
+              } catch (fallbackError) {
+                logger.warn("Both chart generators failed:", fallbackError);
               }
-            );
+            }
 
             if (chartResult) {
               logger.info(`✅ Chart generated: ${chartResult.filename}`);
+            } else {
+              logger.info("📊 No chart generated, continuing without image");
             }
           }
         } catch (chartError) {

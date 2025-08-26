@@ -1,14 +1,37 @@
-import { ChartJSNodeCanvas } from "chartjs-node-canvas";
-import { Chart, ChartConfiguration, registerables } from "chart.js";
-import "chartjs-adapter-date-fns";
+// Optional Chart.js imports with error handling
+let ChartJSNodeCanvas: any;
+let Chart: any;
+let ChartConfiguration: any;
+let registerables: any;
+
+try {
+  const chartjsNodeCanvas = require("chartjs-node-canvas");
+  ChartJSNodeCanvas = chartjsNodeCanvas.ChartJSNodeCanvas;
+
+  const chartjs = require("chart.js");
+  Chart = chartjs.Chart;
+  ChartConfiguration = chartjs.ChartConfiguration;
+  registerables = chartjs.registerables;
+
+  require("chartjs-adapter-date-fns");
+
+  // Register Chart.js components if available
+  if (Chart && registerables) {
+    Chart.register(...registerables);
+  }
+} catch (error) {
+  console.warn(
+    "⚠️ Chart.js dependencies not available:",
+    error instanceof Error ? error.message : "Unknown error"
+  );
+}
 import { writeFileSync, mkdirSync, existsSync } from "fs";
 import { join } from "path";
 import { geckoTerminalAPI } from "./geckoTerminalApi";
 import { logger } from "../utils/logger";
 import { formatPrice } from "../utils/tokenUtils";
 
-// Register Chart.js components
-Chart.register(...registerables);
+// Chart.js components are registered above in the try-catch block
 
 export interface ChartData {
   timestamp: number;
@@ -54,7 +77,7 @@ export class ImprovedChartGenerator {
     watermark: "ChainAlphaAI • Real-time onchain Alpha detection",
   };
 
-  private chartJSNodeCanvas: ChartJSNodeCanvas;
+  private chartJSNodeCanvas: any;
 
   constructor() {
     // Ensure charts directory exists
@@ -62,21 +85,38 @@ export class ImprovedChartGenerator {
       mkdirSync(this.outputDir, { recursive: true });
     }
 
-    // Initialize ChartJS Node Canvas
-    this.chartJSNodeCanvas = new ChartJSNodeCanvas({
-      width: this.defaultOptions.width,
-      height: this.defaultOptions.height,
-      backgroundColour: "#0a0e1a", // Dark background
-      chartCallback: (ChartJS) => {
-        ChartJS.defaults.color = "#e0e0e0"; // Light text
-        ChartJS.defaults.borderColor = "#1a1e2e"; // Grid color
-        ChartJS.defaults.backgroundColor = "#0a0e1a"; // Background
-        ChartJS.defaults.font = {
-          family: "Arial, sans-serif",
-          size: 12,
-        };
-      },
-    });
+    try {
+      // Check if Chart.js dependencies are available
+      if (!ChartJSNodeCanvas) {
+        logger.warn(
+          "📊 Chart.js dependencies not available, charts will be disabled"
+        );
+        this.chartJSNodeCanvas = null;
+        return;
+      }
+
+      // Initialize ChartJS Node Canvas with error handling for Railway
+      this.chartJSNodeCanvas = new ChartJSNodeCanvas({
+        width: this.defaultOptions.width,
+        height: this.defaultOptions.height,
+        backgroundColour: "#0a0e1a", // Dark background
+        chartCallback: (ChartJS: any) => {
+          ChartJS.defaults.color = "#e0e0e0"; // Light text
+          ChartJS.defaults.borderColor = "#1a1e2e"; // Grid color
+          ChartJS.defaults.backgroundColor = "#0a0e1a"; // Background
+          ChartJS.defaults.font = {
+            family: "Arial, sans-serif",
+            size: 12,
+          };
+        },
+      });
+      logger.info("✅ Chart.js initialized successfully");
+    } catch (error) {
+      logger.error("❌ Failed to initialize Chart.js:", error);
+      logger.warn("📊 Chart generation will be disabled");
+      this.chartJSNodeCanvas = null;
+      // Don't throw error, allow app to continue without charts
+    }
   }
 
   /**
@@ -89,6 +129,11 @@ export class ImprovedChartGenerator {
     options: ChartOptions = {}
   ): Promise<ChartResult | null> {
     try {
+      // Check if Chart.js is available
+      if (!this.chartJSNodeCanvas) {
+        logger.warn(`Chart generation unavailable for ${symbol}, skipping...`);
+        return null;
+      }
       const config = { ...this.defaultOptions, ...options };
 
       logger.info(`Generating improved chart for ${symbol} on ${network}...`);
@@ -150,7 +195,7 @@ export class ImprovedChartGenerator {
           width: config.width,
           height: config.height,
           backgroundColour: "#0a0e1a",
-          chartCallback: (ChartJS) => {
+          chartCallback: (ChartJS: any) => {
             ChartJS.defaults.color = "#e0e0e0";
             ChartJS.defaults.borderColor = "#1a1e2e";
             ChartJS.defaults.backgroundColor = "#0a0e1a";
@@ -216,7 +261,7 @@ export class ImprovedChartGenerator {
       const volumeColor = "#424242";
 
       // Create Chart.js configuration
-      const chartConfig: ChartConfiguration = {
+      const chartConfig: any = {
         type: "line",
         data: {
           labels,
@@ -283,7 +328,7 @@ export class ImprovedChartGenerator {
               borderColor: "#424242",
               borderWidth: 1,
               callbacks: {
-                label: (context) => {
+                label: (context: any) => {
                   if (context.datasetIndex === 0) {
                     return `Price: ${formatPrice(context.parsed.y)}`;
                   } else {
@@ -326,7 +371,7 @@ export class ImprovedChartGenerator {
               },
               ticks: {
                 color: "#a0a0a0",
-                callback: (value) => formatPrice(Number(value)),
+                callback: (value: any) => formatPrice(Number(value)),
               },
             },
             ...(options.showVolume
@@ -367,7 +412,7 @@ export class ImprovedChartGenerator {
         plugins: [
           {
             id: "watermark",
-            afterDraw: (chart) => {
+            afterDraw: (chart: any) => {
               const ctx = chart.ctx;
               ctx.save();
               ctx.globalAlpha = 0.3;
@@ -384,7 +429,7 @@ export class ImprovedChartGenerator {
           },
           {
             id: "priceChange",
-            afterDraw: (chart) => {
+            afterDraw: (chart: any) => {
               const ctx = chart.ctx;
               ctx.save();
               ctx.fillStyle = primaryColor;

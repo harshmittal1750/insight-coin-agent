@@ -4,7 +4,7 @@
     "description": "Automated cryptocurrency surge detection and Twitter bot with AI-powered analysis",
     "main": "dist/index.js",
     "scripts": {
-        "build": "tsc",
+        "build": "tsc && mkdir -p public && echo '<!DOCTYPE html><html><body><h1>Crypto Bot Running</h1></body></html>' > public/index.html",
         "start": "node dist/index.js",
         "dev": "tsx watch src/index.ts",
         "lint": "eslint src/**/*.ts",
@@ -25,9 +25,9 @@
     "dependencies": {
         "axios": "^1.6.2",
         "canvas": "^3.1.2",
-        "chart.js": "^4.5.0",
+        "chart.js": "^4.4.0",
+        "chartjs-node-canvas": "^4.1.6",
         "chartjs-adapter-date-fns": "^3.0.0",
-        "chartjs-node-canvas": "^5.0.0",
         "date-fns": "^2.30.0",
         "dotenv": "^16.3.1",
         "express": "^4.18.2",

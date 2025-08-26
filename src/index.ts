@@ -429,7 +429,9 @@ class CryptoSurgeBot {
       const { enhancedPriceFetcher } = await import(
         "./services/enhancedPriceFetcher"
       );
-      const { chartGenerator } = await import("./services/chartGenerator");
+      const { improvedChartGenerator } = await import(
+        "./services/improvedChartGenerator"
+      );
       const { geckoTerminalAPI } = await import("./services/geckoTerminalApi");
 
       // Get some enhanced token data for testing
@@ -477,7 +479,7 @@ class CryptoSurgeBot {
 
           try {
             // Test chart generation
-            const chartResult = await chartGenerator.generateTokenChart(
+            const chartResult = await improvedChartGenerator.generateTokenChart(
               network,
               poolAddress,
               token.symbol || "UNKNOWN",
