@@ -1,5 +1,5 @@
 [phases.setup]
-nixPkgs = ['nodejs-18_x', 'npm-9_x']
+nixPkgs = ['nodejs-18_x', 'npm-9_x', 'chromium']
 
 [phases.install]
 cmds = [
@@ -15,3 +15,5 @@ cmd = 'npm start'
 [variables]
 NODE_ENV = 'production'
 NPM_CONFIG_PRODUCTION = 'false'
+PUPPETEER_SKIP_CHROMIUM_DOWNLOAD = 'true'
+PUPPETEER_EXECUTABLE_PATH = '/nix/store/*/bin/chromium'

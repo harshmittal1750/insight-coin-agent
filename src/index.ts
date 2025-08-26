@@ -429,8 +429,8 @@ class CryptoSurgeBot {
       const { enhancedPriceFetcher } = await import(
         "./services/enhancedPriceFetcher"
       );
-      const { improvedChartGenerator } = await import(
-        "./services/improvedChartGenerator"
+      const { plotlyChartGenerator } = await import(
+        "./services/plotlyChartGenerator"
       );
       const { geckoTerminalAPI } = await import("./services/geckoTerminalApi");
 
@@ -479,7 +479,7 @@ class CryptoSurgeBot {
 
           try {
             // Test chart generation
-            const chartResult = await improvedChartGenerator.generateTokenChart(
+            const chartResult = await plotlyChartGenerator.generateTokenChart(
               network,
               poolAddress,
               token.symbol || "UNKNOWN",

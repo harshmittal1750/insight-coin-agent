@@ -6,7 +6,7 @@ import { stateManager } from "../services/stateManager";
 // Thread functionality removed as not currently needed
 // import { threadPublisher } from "../services/threadPublisher";
 import { premiumFeatures } from "../services/premiumFeatures";
-import { improvedChartGenerator } from "../services/improvedChartGenerator";
+import { plotlyChartGenerator } from "../services/plotlyChartGenerator";
 import { featureManager } from "../services/featureManager";
 import { config } from "../config";
 import {
@@ -175,7 +175,7 @@ export class BotOrchestrator {
       });
 
       // Clean up old charts while we're at it
-      improvedChartGenerator.cleanupOldCharts(24);
+      plotlyChartGenerator.cleanupOldCharts(24);
 
       return result.tokens;
     } catch (error) {
@@ -359,9 +359,9 @@ export class BotOrchestrator {
           if (enhancedToken?.network && enhancedToken?.pool_address) {
             logger.info(`📊 Generating chart for ${surge.token.symbol}...`);
 
-            // Try improved chart generator first
+            // Generate awesome Plotly chart first
             try {
-              chartResult = await improvedChartGenerator.generateSurgeChart(
+              chartResult = await plotlyChartGenerator.generateSurgeChart(
                 enhancedToken.network,
                 enhancedToken.pool_address,
                 surge.token.symbol,
@@ -375,16 +375,14 @@ export class BotOrchestrator {
                   percentChange: surge.surgePercentage,
                 }
               );
-            } catch (improvedChartError) {
-              logger.warn(
-                "Improved chart generator failed, trying fallback..."
-              );
-              // Fallback to original chart generator
+            } catch (plotlyChartError) {
+              logger.warn("Plotly chart generator failed, trying fallbacks...");
+              // Fallback to improved chart generator
               try {
-                const { chartGenerator } = await import(
-                  "../services/chartGenerator"
+                const { improvedChartGenerator } = await import(
+                  "../services/improvedChartGenerator"
                 );
-                chartResult = await chartGenerator.generateSurgeChart(
+                chartResult = await improvedChartGenerator.generateSurgeChart(
                   enhancedToken.network,
                   enhancedToken.pool_address,
                   surge.token.symbol,
@@ -398,9 +396,31 @@ export class BotOrchestrator {
                     percentChange: surge.surgePercentage,
                   }
                 );
-                logger.info("✅ Fallback chart generator succeeded");
-              } catch (fallbackError) {
-                logger.warn("Both chart generators failed:", fallbackError);
+                logger.info("✅ Improved chart generator fallback succeeded");
+              } catch (improvedError) {
+                // Final fallback to original chart generator
+                try {
+                  const { chartGenerator } = await import(
+                    "../services/chartGenerator"
+                  );
+                  chartResult = await chartGenerator.generateSurgeChart(
+                    enhancedToken.network,
+                    enhancedToken.pool_address,
+                    surge.token.symbol,
+                    {
+                      startTime: new Date(Date.now() - 24 * 60 * 60 * 1000),
+                      endTime: new Date(),
+                      startPrice:
+                        surge.token.current_price *
+                        (1 - surge.surgePercentage / 100),
+                      currentPrice: surge.token.current_price,
+                      percentChange: surge.surgePercentage,
+                    }
+                  );
+                  logger.info("✅ Original chart generator fallback succeeded");
+                } catch (finalError) {
+                  logger.warn("All chart generators failed:", finalError);
+                }
               }
             }
 
