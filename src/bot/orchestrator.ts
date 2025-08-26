@@ -6,7 +6,7 @@ import { stateManager } from "../services/stateManager";
 // Thread functionality removed as not currently needed
 // import { threadPublisher } from "../services/threadPublisher";
 import { premiumFeatures } from "../services/premiumFeatures";
-import { chartGenerator } from "../services/chartGenerator";
+import { improvedChartGenerator } from "../services/improvedChartGenerator";
 import { featureManager } from "../services/featureManager";
 import { config } from "../config";
 import {
@@ -175,7 +175,7 @@ export class BotOrchestrator {
       });
 
       // Clean up old charts while we're at it
-      chartGenerator.cleanupOldCharts(24);
+      improvedChartGenerator.cleanupOldCharts(24);
 
       return result.tokens;
     } catch (error) {
@@ -358,7 +358,7 @@ export class BotOrchestrator {
           const enhancedToken = this.tryGetEnhancedTokenData(surge.token);
           if (enhancedToken?.network && enhancedToken?.pool_address) {
             logger.info(`📊 Generating chart for ${surge.token.symbol}...`);
-            chartResult = await chartGenerator.generateSurgeChart(
+            chartResult = await improvedChartGenerator.generateSurgeChart(
               enhancedToken.network,
               enhancedToken.pool_address,
               surge.token.symbol,

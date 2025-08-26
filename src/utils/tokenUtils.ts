@@ -225,8 +225,11 @@ export function formatMarketCap(marketCap: number): string {
 /**
  * Shorten address for display
  */
-export function shortenAddress(address: string): string {
-  if (address.length <= 12) return address;
+export function shortenAddress(
+  address: string,
+  useFullAddress: boolean = false
+): string {
+  if (useFullAddress || address.length <= 12) return address;
   return `${address.slice(0, 7)}...${address.slice(-5)}`;
 }
 

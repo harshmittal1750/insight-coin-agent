@@ -154,8 +154,8 @@ export class TwitterBot {
 
       // Add contract address if available and space permits
       if (enhancedInfo.address && enhancedInfo.address !== "unknown") {
-        const shortAddress = shortenAddress(enhancedInfo.address);
-        content += ` • ${shortAddress}`;
+        const fullAddress = shortenAddress(enhancedInfo.address, true); // Use full address
+        content += `\n📋 ${fullAddress}`;
       }
       content += `\n`;
     }
