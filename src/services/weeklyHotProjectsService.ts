@@ -2,7 +2,7 @@ import { createCanvas, CanvasRenderingContext2D, loadImage } from "canvas";
 import { writeFileSync, mkdirSync, existsSync } from "fs";
 import { join } from "path";
 import { logger } from "../utils/logger";
-import { priceFetcher } from "./priceFetcher";
+import { enhancedPriceFetcher } from "./enhancedPriceFetcher";
 import { PriceData } from "../types";
 import fetch from "node-fetch";
 
@@ -40,8 +40,27 @@ export class WeeklyHotProjectsService {
     try {
       logger.info("🔥 Fetching weekly hot projects...");
 
-      // Fetch top coins with market cap data
-      const tokens = await priceFetcher.fetchTopCoins(200); // Fetch more to filter properly
+      // Fetch comprehensive token data including established tokens
+      const result = await enhancedPriceFetcher.getEnhancedTokenData({
+        includeTrending: true,
+        includeNew: true,
+        includeMemecoins: true,
+        networks: [
+          "solana",
+          "eth",
+          "base",
+          "arbitrum",
+          "polygon_pos",
+          "bsc",
+          "avax",
+          "optimism",
+        ],
+        maxTokensPerNetwork: 70,
+        marketCapRange: {
+          min: 10_000_000, // Minimum $10M market cap
+        },
+      });
+      const tokens = result.tokens;
 
       // Filter by market cap and 7-day gains
       const filteredTokens = tokens
@@ -463,8 +482,8 @@ export class WeeklyHotProjectsService {
       project.price < 1
         ? `$${project.price.toFixed(6)}`
         : project.price < 100
-        ? `$${project.price.toFixed(4)}`
-        : `$${project.price.toFixed(2)}`;
+          ? `$${project.price.toFixed(4)}`
+          : `$${project.price.toFixed(2)}`;
     ctx.fillText(priceText, x + 30, y + 125);
 
     // Market cap

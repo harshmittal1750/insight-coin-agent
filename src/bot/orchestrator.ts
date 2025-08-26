@@ -1,11 +1,10 @@
-import { priceFetcher } from "../services/priceFetcher";
 import { enhancedPriceFetcher } from "../services/enhancedPriceFetcher";
 import { surgeDetector } from "../services/surgeDetector";
 import { aiAnalyzer } from "../services/aiAnalyzer";
 import { twitterBot } from "../services/twitterBot";
 import { stateManager } from "../services/stateManager";
-import { enhancedAnalyzer } from "../services/enhancedAnalyzer";
-import { threadPublisher } from "../services/threadPublisher";
+// Thread functionality removed as not currently needed
+// import { threadPublisher } from "../services/threadPublisher";
 import { premiumFeatures } from "../services/premiumFeatures";
 import { chartGenerator } from "../services/chartGenerator";
 import { featureManager } from "../services/featureManager";
@@ -182,14 +181,34 @@ export class BotOrchestrator {
     } catch (error) {
       logAPIError("Enhanced Price Fetching", error as Error);
 
-      // Fallback to basic price fetching
-      logger.warn("Falling back to basic price fetching...");
+      // Fallback to basic mode of enhanced fetcher
+      logger.warn("Falling back to basic enhanced fetching...");
       try {
-        const basicData = await priceFetcher.fetchTopCoins(100);
-        logger.info(`💾 Fallback: Fetched ${basicData.length} basic tokens`);
-        return basicData;
+        const fallbackResult = await enhancedPriceFetcher.getEnhancedTokenData({
+          includeTrending: true,
+          includeNew: true,
+          includeMemecoins: true,
+          networks: [
+            "solana",
+            "eth",
+            "base",
+            "arbitrum",
+            "polygon_pos",
+            "bsc",
+            "avax",
+            "optimism",
+          ],
+          maxTokensPerNetwork: 50,
+          marketCapRange: {
+            min: 10_000_000, // Minimum $10M market cap
+          },
+        });
+        logger.info(
+          `💾 Fallback: Fetched ${fallbackResult.tokens.length} tokens`
+        );
+        return fallbackResult.tokens;
       } catch (fallbackError) {
-        logAPIError("Fallback Price Fetching", fallbackError as Error);
+        logAPIError("Fallback Enhanced Price Fetching", fallbackError as Error);
         return [];
       }
     }
@@ -576,7 +595,7 @@ export class BotOrchestrator {
 
       if (tier === "basic") {
         // Basic single tweet
-        const analysis = await aiAnalyzer.analyzeSurge(targetSurge);
+        const analysis = await aiAnalyzer.analyzeSurge(targetSurge, "enhanced");
 
         if (options.testMode) {
           this.logTestTweet(targetSurge, analysis);
@@ -596,9 +615,11 @@ export class BotOrchestrator {
           await stateManager.incrementTweetCount();
         }
       } else {
-        // Enhanced thread posting
-        const enhancedAnalysis =
-          await enhancedAnalyzer.generateEnhancedAnalysis(targetSurge);
+        // Enhanced analysis for thread posting
+        const enhancedAnalysis = await aiAnalyzer.analyzeSurge(
+          targetSurge,
+          "enhanced"
+        );
 
         const threadOptions = {
           includeCharts: tier === "vip" || tier === "alpha",
@@ -608,30 +629,31 @@ export class BotOrchestrator {
         };
 
         if (options.testMode) {
-          this.logTestThread(targetSurge, enhancedAnalysis, tier);
+          this.logTestTweet(targetSurge, enhancedAnalysis);
         } else {
-          const tweetIds = await threadPublisher.postEnhancedThread(
+          // Post enhanced single tweet instead of thread (threads disabled for now)
+          const enhancedToken = this.tryGetEnhancedTokenData(targetSurge.token);
+          const tweetId = await twitterBot.postSurgeTweet(
             targetSurge,
             enhancedAnalysis,
-            threadOptions
+            undefined, // No image for now
+            enhancedToken
           );
 
-          const mainTweetId = tweetIds[0];
           await stateManager.recordProcessedSurge(
             targetSurge.token.symbol,
             targetSurge.surgePercentage,
-            mainTweetId
+            tweetId
           );
           await stateManager.incrementTweetCount();
 
           logger.info(
-            `✅ Posted ${tier.toUpperCase()} thread with ${
-              tweetIds.length
-            } tweets`
+            `✅ Posted enhanced ${tier.toUpperCase()} tweet for ${targetSurge.token.symbol}`
           );
 
-          // Post premium teasers for lower tiers
-          if (tier !== "alpha") {
+          // Premium teasers can still be posted as separate tweets if needed
+          if (tier !== "alpha" && Math.random() < 0.3) {
+            // 30% chance for variety
             const teasers = premiumFeatures.generatePremiumTeasers(targetSurge);
             logger.info(`💎 Premium teasers available: ${teasers.length}`);
           }
@@ -668,6 +690,7 @@ export class BotOrchestrator {
   /**
    * Test mode - log what thread would be posted
    */
+  // Thread functionality disabled - using single tweets only
   private logTestThread(
     surge: SurgeDetection,
     analysis: any,
@@ -745,10 +768,17 @@ export class BotOrchestrator {
 
     // Test crypto API by fetching a small amount of data
     try {
-      await priceFetcher.fetchTopCoins(5);
-      logger.info("Crypto API connection successful");
+      const testResult = await enhancedPriceFetcher.getEnhancedTokenData({
+        networks: ["eth"],
+        maxTokensPerNetwork: 5,
+      });
+      if (testResult.tokens.length > 0) {
+        logger.info("Enhanced Crypto API connection successful");
+      } else {
+        throw new Error("No tokens returned from API test");
+      }
     } catch (error) {
-      throw new Error(`Crypto API connection failed: ${error}`);
+      throw new Error(`Enhanced Crypto API connection failed: ${error}`);
     }
 
     // Test OpenAI by analyzing a dummy surge
@@ -797,9 +827,9 @@ export class BotOrchestrator {
         checkIntervalMinutes: config.bot.checkIntervalMinutes,
         maxTweetsPerHour: config.bot.maxTweetsPerHour,
         surgeThresholds: {
-          "10min": config.surgeDetection.threshold10Min,
-          "30min": config.surgeDetection.threshold30Min,
-          "1hour": config.surgeDetection.threshold1Hour,
+          "10min": config.features.price_surge.positiveThreshold10Min,
+          "30min": config.features.price_surge.positiveThreshold30Min,
+          "1hour": config.features.price_surge.positiveThreshold1Hour,
         },
       },
     };

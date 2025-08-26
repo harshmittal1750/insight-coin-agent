@@ -7,6 +7,17 @@ import {
 } from "../types";
 import { config } from "../config";
 import { logger, logAPIError, logTweetPosted } from "../utils/logger";
+import {
+  getEnhancedTokenInfo,
+  getNetworkEmoji,
+  getNetworkDisplayName,
+  getTradingPlatformInfo,
+  formatPrice,
+  formatMarketCap,
+  shortenAddress,
+  isLikelyMemecoin,
+  getTokenQualityScore,
+} from "../utils/tokenUtils";
 
 export class TwitterBot {
   private readonly twitterClient: TwitterApi;
@@ -22,11 +33,11 @@ export class TwitterBot {
   }
 
   /**
-   * Generate and post a tweet about a crypto surge
+   * Generate and post a high-quality tweet about a crypto surge
    * @param surge The detected surge
    * @param analysis AI analysis of the surge
    * @param imagePath Optional path to image to include with tweet
-   * @param enhancedData Optional enhanced token data with network/contract info
+   * @param enhancedData Optional enhanced token data with network/contract info (deprecated - now auto-detected)
    * @returns Tweet ID if successful
    */
   public async postSurgeTweet(
@@ -36,11 +47,7 @@ export class TwitterBot {
     enhancedData?: any
   ): Promise<string> {
     try {
-      const tweetData = this.generateTweetContent(
-        surge,
-        analysis,
-        enhancedData
-      );
+      const tweetData = this.generateHighQualityTweetContent(surge, analysis);
 
       logger.info(
         `Posting tweet for ${surge.token.symbol}: ${tweetData.content.substring(
@@ -76,9 +83,8 @@ export class TwitterBot {
         tweetOptions.media = { media_ids: mediaIds };
       }
 
-      const result: TweetV2PostTweetResult = await this.twitterClient.v2.tweet(
-        tweetOptions
-      );
+      const result: TweetV2PostTweetResult =
+        await this.twitterClient.v2.tweet(tweetOptions);
 
       if (!result.data?.id) {
         throw new TwitterAPIError("No tweet ID returned from Twitter API");
@@ -101,111 +107,128 @@ export class TwitterBot {
   }
 
   /**
-   * Generate tweet content based on surge and AI analysis
+   * Generate high-quality, engaging tweet content that users will love to read and follow
    * @param surge The detected surge
    * @param analysis AI analysis of the surge
-   * @param enhancedData Optional enhanced token data with network/contract info
-   * @returns Formatted tweet data
+   * @returns Formatted tweet data optimized for engagement
    */
-  private generateTweetContent(
+  private generateHighQualityTweetContent(
     surge: SurgeDetection,
-    analysis: AIAnalysis,
-    enhancedData?: any
+    analysis: AIAnalysis
   ): TweetData {
     const { token, surgePercentage, timeframe, significance } = surge;
 
-    // Extract enhanced data if available
-    const network =
-      enhancedData?.network || this.detectNetworkFromTokenId(token.id);
-    const contractAddress =
-      enhancedData?.address || this.extractContractFromTokenId(token.id);
-    const poolAddress = enhancedData?.pool_address;
+    // Get enhanced token information using shared utilities
+    const enhancedInfo = getEnhancedTokenInfo(token);
+    const isMemecoin = isLikelyMemecoin(token.symbol, token.name);
+    const qualityScore = getTokenQualityScore(token, enhancedInfo || undefined);
 
-    // Create enhanced tweet content
-    const priceFormatted = this.formatPrice(token.current_price);
+    // Format data using shared utilities
+    const priceFormatted = formatPrice(token.current_price);
     const percentageFormatted = surgePercentage.toFixed(2);
-    const mcapFormatted = this.formatMarketCap(token.market_cap);
+    const mcapFormatted = formatMarketCap(token.market_cap);
 
-    // Direction emoji
+    // Enhanced direction indicators with rarity emphasis
     const directionEmoji = surge.direction === "down" ? "📉" : "📈";
-    const alertType = surge.direction === "down" ? "CRASH" : "SURGE";
+    const alertType =
+      surge.direction === "down" ? "CRASH ALERT" : "SURGE DETECTED";
+    const rarityIndicator =
+      significance === "high"
+        ? "🔥 RARE "
+        : significance === "medium"
+          ? "⚡ "
+          : "";
+    const memeIndicator = isMemecoin ? "🐸 " : "";
 
-    // Generate concise, high-quality content
-    let content = `🚀 $${token.symbol} ${alertType}!\n`;
-    content += `${directionEmoji} ${
-      surge.direction === "down" ? "" : "+"
-    }${percentageFormatted}% in ${timeframe}\n`;
-    content += `💰 $${priceFormatted} • 💎 ${mcapFormatted}\n`;
+    // Generate engaging, high-quality content that users will love
+    let content = `${rarityIndicator}${memeIndicator}$${token.symbol} ${alertType}!\n\n`;
+    content += `${directionEmoji} ${surge.direction === "down" ? "" : "+"}${percentageFormatted}% in ${timeframe}\n`;
+    content += `💰 $${priceFormatted}\n`;
+    content += `💎 MCap: ${mcapFormatted}\n`;
 
-    // Add network information
-    if (network) {
-      const networkEmoji = this.getNetworkEmoji(network);
-      content += `${networkEmoji} ${this.getNetworkDisplayName(network)}`;
+    // Add network information with enhanced context
+    if (enhancedInfo?.network) {
+      const networkEmoji = getNetworkEmoji(enhancedInfo.network);
+      const networkName = getNetworkDisplayName(enhancedInfo.network);
+      content += `${networkEmoji} ${networkName}`;
 
-      // Add contract address inline if available
-      if (contractAddress && contractAddress !== "unknown") {
-        content += ` • 📄 ${contractAddress}`;
+      // Add contract address if available and space permits
+      if (enhancedInfo.address && enhancedInfo.address !== "unknown") {
+        const shortAddress = shortenAddress(enhancedInfo.address);
+        content += ` • ${shortAddress}`;
       }
       content += `\n`;
     }
 
-    // Calculate space for trading link and hashtags first
+    // Add trading link with enhanced context
     let tradingLink = "";
-    if (network && contractAddress && contractAddress !== "unknown") {
-      const { link, swapTag } = this.getTradingLinkWithTag(
-        network,
-        contractAddress
-      );
-      if (link) {
-        tradingLink = `\n🔗 ${link} ${swapTag}\n`;
+    if (
+      enhancedInfo?.network &&
+      enhancedInfo?.address &&
+      enhancedInfo.address !== "unknown"
+    ) {
+      const platformInfo = getTradingPlatformInfo(enhancedInfo.network);
+      if (platformInfo) {
+        tradingLink = `\n🔗 Trade on ${platformInfo.tag}\n`;
       }
     }
 
-    // Add automation warning/disclaimer
-    const disclaimer = "\n\n⚠️ Automated alert based on data. DYOR!";
+    // Add high-quality analysis snippet that users will find valuable
+    let analysisSnippet = "";
+    if (analysis.summary && analysis.summary.length > 0) {
+      // Use the first key takeaway or a short summary
+      const keyInsight = analysis.keyTakeaways?.[0] || analysis.summary;
+      if (keyInsight.length <= 80) {
+        analysisSnippet = `\n💡 ${keyInsight}`;
+      }
+    }
 
-    // Add minimal hashtags
+    // Add engaging hashtags that users follow
     const hashtags = [
       "#" + token.symbol,
-      network ? "#" + this.getNetworkDisplayName(network) : "",
-      surge.direction === "down" ? "#Crash" : "#Pump",
+      enhancedInfo?.network
+        ? "#" + getNetworkDisplayName(enhancedInfo.network)
+        : "",
+      isMemecoin ? "#Memecoin" : "#Crypto",
+      surge.direction === "down" ? "#Dip" : "#Pump",
+      significance === "high" ? "#RareGem" : "",
     ].filter(Boolean);
-    const hashtagString = "\n" + hashtags.join(" ");
+    const hashtagString = "\n\n" + hashtags.join(" ");
 
-    // Calculate available space for analysis
-    const fixedContent = content; // Everything before analysis
-    const footerContent = tradingLink + disclaimer + hashtagString;
-    const availableForAnalysis =
-      this.maxTweetLength - fixedContent.length - footerContent.length - 10; // 10 chars buffer
+    // Add disclaimer
+    const disclaimer = "\n⚠️ NFA • DYOR";
 
-    // Add smart analysis that fits available space
-    let shortSummary = analysis.summary;
-    if (availableForAnalysis < 20) {
-      // If very little space, skip analysis entirely
-      shortSummary = "";
-    } else if (shortSummary.length > availableForAnalysis) {
-      // Find the last complete word that fits
-      const truncated = shortSummary.substring(0, availableForAnalysis - 3);
-      const lastSpace = truncated.lastIndexOf(" ");
-      shortSummary =
-        lastSpace > 10
-          ? truncated.substring(0, lastSpace) + "..."
-          : truncated + "...";
-    }
+    // Build the final tweet with priority ordering
+    const potentialFooter =
+      analysisSnippet + tradingLink + disclaimer + hashtagString;
 
-    if (shortSummary) {
-      content += `\n${shortSummary}`;
-    }
+    // Check if everything fits
+    if (content.length + potentialFooter.length <= this.maxTweetLength) {
+      content += potentialFooter;
+    } else {
+      // Priority: analysis snippet > trading link > hashtags > disclaimer
+      let remainingSpace =
+        this.maxTweetLength - content.length - disclaimer.length - 10;
 
-    // Add trading link (priority)
-    content += tradingLink;
+      // Add analysis snippet if it fits
+      if (analysisSnippet && analysisSnippet.length <= remainingSpace) {
+        content += analysisSnippet;
+        remainingSpace -= analysisSnippet.length;
+      }
 
-    // Add automation disclaimer (always include)
-    content += disclaimer;
+      // Add trading link if it fits
+      if (tradingLink && tradingLink.length <= remainingSpace) {
+        content += tradingLink;
+        remainingSpace -= tradingLink.length;
+      }
 
-    // Add hashtags if they fit
-    if (content.length + hashtagString.length <= this.maxTweetLength) {
-      content += hashtagString;
+      // Add hashtags if they fit
+      if (hashtagString.length <= remainingSpace) {
+        content += hashtagString;
+      }
+
+      // Always add disclaimer
+      content += disclaimer;
     }
 
     return {
@@ -252,26 +275,6 @@ export class TwitterBot {
     hashtags.push("#Trading", "#CryptoAlert");
 
     return hashtags;
-  }
-
-  /**
-   * Format price with appropriate decimal places
-   * @param price Price value
-   * @returns Formatted price string
-   */
-  private formatPrice(price: number): string {
-    if (price >= 1) {
-      return price.toLocaleString("en-US", {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 6,
-      });
-    } else {
-      // For prices less than $1, show more decimal places
-      return price.toLocaleString("en-US", {
-        minimumFractionDigits: 4,
-        maximumFractionDigits: 8,
-      });
-    }
   }
 
   /**
@@ -395,151 +398,6 @@ export class TwitterBot {
     return {
       valid: issues.length === 0,
       issues,
-    };
-  }
-
-  /**
-   * Detect network from token ID patterns
-   */
-  private detectNetworkFromTokenId(tokenId: string): string | null {
-    if (tokenId.includes("solana_") || tokenId.includes("sol_"))
-      return "solana";
-    if (tokenId.includes("eth_") || tokenId.includes("ethereum_")) return "eth";
-    if (tokenId.includes("base_")) return "base";
-    if (tokenId.includes("arbitrum_")) return "arbitrum";
-    if (tokenId.includes("polygon_")) return "polygon_pos";
-    if (tokenId.includes("bsc_")) return "bsc";
-    if (tokenId.includes("avax_")) return "avax";
-    if (tokenId.includes("optimism_")) return "optimism";
-    return null;
-  }
-
-  /**
-   * Extract contract address from token ID
-   */
-  private extractContractFromTokenId(tokenId: string): string | null {
-    if (tokenId.includes("_")) {
-      const parts = tokenId.split("_");
-      if (parts.length >= 2 && parts[1]) {
-        return parts[1];
-      }
-    }
-    return null;
-  }
-
-  /**
-   * Format market cap in readable format
-   */
-  private formatMarketCap(marketCap: number): string {
-    if (marketCap >= 1_000_000_000) {
-      return `$${(marketCap / 1_000_000_000).toFixed(1)}B`;
-    } else if (marketCap >= 1_000_000) {
-      return `$${(marketCap / 1_000_000).toFixed(1)}M`;
-    } else if (marketCap >= 1_000) {
-      return `$${(marketCap / 1_000).toFixed(1)}K`;
-    } else {
-      return `$${marketCap.toFixed(0)}`;
-    }
-  }
-
-  /**
-   * Get network emoji
-   */
-  private getNetworkEmoji(network: string): string {
-    const emojis: { [key: string]: string } = {
-      eth: "🟦",
-      ethereum: "🟦",
-      solana: "🟣",
-      sol: "🟣",
-      base: "🔵",
-      arbitrum: "🔷",
-      polygon_pos: "🟪",
-      polygon: "🟪",
-      bsc: "🟨",
-      avax: "❄️",
-      optimism: "🔴",
-    };
-    return emojis[network.toLowerCase()] || "⚪";
-  }
-
-  /**
-   * Get network display name
-   */
-  private getNetworkDisplayName(network: string): string {
-    const names: { [key: string]: string } = {
-      eth: "Ethereum",
-      ethereum: "Ethereum",
-      solana: "Solana",
-      sol: "Solana",
-      base: "Base",
-      arbitrum: "Arbitrum",
-      polygon_pos: "Polygon",
-      polygon: "Polygon",
-      bsc: "BSC",
-      avax: "Avalanche",
-      optimism: "Optimism",
-    };
-    return names[network.toLowerCase()] || network.toUpperCase();
-  }
-
-  /**
-   * Shorten address for display
-   */
-  private shortenAddress(address: string): string {
-    if (address.length <= 12) return address;
-    return `${address.slice(0, 7)}...${address.slice(-5)}`;
-  }
-
-  /**
-   * Get trading link for network and token
-   */
-  private getTradingLink(
-    network: string,
-    contractAddress: string
-  ): string | null {
-    const links: { [key: string]: string } = {
-      eth: `https://app.uniswap.org/`,
-      ethereum: `https://app.uniswap.org/`,
-      solana: `https://jup.ag/`,
-      sol: `https://jup.ag/`,
-      base: `https://app.uniswap.org/`,
-      arbitrum: `https://app.uniswap.org/`,
-      polygon_pos: `https://app.uniswap.org/`,
-      polygon: `https://app.uniswap.org/`,
-      bsc: `https://pancakeswap.finance/`,
-      avax: `https://app.pangolin.exchange/`,
-      optimism: `https://app.uniswap.org/`,
-    };
-    return links[network.toLowerCase()] || null;
-  }
-
-  /**
-   * Get trading link with appropriate swap tag
-   */
-  private getTradingLinkWithTag(
-    network: string,
-    contractAddress: string
-  ): { link: string | null; swapTag: string } {
-    const networkLower = network.toLowerCase();
-
-    const linkData: { [key: string]: { url: string; tag: string } } = {
-      eth: { url: "https://app.uniswap.org/", tag: "@Uniswap" },
-      ethereum: { url: "https://app.uniswap.org/", tag: "@Uniswap" },
-      solana: { url: "https://jup.ag/", tag: "@JupiterExchange" },
-      sol: { url: "https://jup.ag/", tag: "@JupiterExchange" },
-      base: { url: "https://app.uniswap.org/", tag: "@Uniswap" },
-      arbitrum: { url: "https://app.uniswap.org/", tag: "@Uniswap" },
-      polygon_pos: { url: "https://app.uniswap.org/", tag: "@Uniswap" },
-      polygon: { url: "https://app.uniswap.org/", tag: "@Uniswap" },
-      bsc: { url: "https://pancakeswap.finance/", tag: "@PancakeSwap" },
-      avax: { url: "https://app.pangolin.exchange/", tag: "@pangolindex" },
-      optimism: { url: "https://app.uniswap.org/", tag: "@Uniswap" },
-    };
-
-    const data = linkData[networkLower];
-    return {
-      link: data?.url || null,
-      swapTag: data?.tag || "",
     };
   }
 }

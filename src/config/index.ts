@@ -42,12 +42,6 @@ export class ConfigManager {
         accessSecret: process.env.TWITTER_ACCESS_SECRET || "",
       },
       surgeDetection: {
-        threshold10Min: parseInt(process.env.SURGE_THRESHOLD_10MIN || "5"),
-        threshold30Min: parseInt(process.env.SURGE_THRESHOLD_30MIN || "10"),
-        threshold1Hour: parseInt(process.env.SURGE_THRESHOLD_1HOUR || "15"),
-        volumeThresholdMultiplier: parseFloat(
-          process.env.VOLUME_THRESHOLD_MULTIPLIER || "2"
-        ),
         duplicatePreventionHours: parseInt(
           process.env.DUPLICATE_PREVENTION_HOURS || "4"
         ),
@@ -215,26 +209,15 @@ export class ConfigManager {
       errors.push("TWITTER_ACCESS_SECRET is required");
     }
 
-    // Validate thresholds
+    // Validate feature surge thresholds
+    const priceFeature = this.config.features.price_surge;
     if (
-      this.config.surgeDetection.threshold10Min < 1 ||
-      this.config.surgeDetection.threshold10Min > 100
+      priceFeature.positiveThreshold10Min < 1 ||
+      priceFeature.positiveThreshold10Min > 100
     ) {
-      errors.push("SURGE_THRESHOLD_10MIN must be between 1 and 100");
-    }
-
-    if (
-      this.config.surgeDetection.threshold30Min < 1 ||
-      this.config.surgeDetection.threshold30Min > 100
-    ) {
-      errors.push("SURGE_THRESHOLD_30MIN must be between 1 and 100");
-    }
-
-    if (
-      this.config.surgeDetection.threshold1Hour < 1 ||
-      this.config.surgeDetection.threshold1Hour > 100
-    ) {
-      errors.push("SURGE_THRESHOLD_1HOUR must be between 1 and 100");
+      errors.push(
+        "FEATURE_PRICE_SURGE positive thresholds must be between 1 and 100"
+      );
     }
 
     if (

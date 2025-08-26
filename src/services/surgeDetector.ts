@@ -15,8 +15,7 @@ export class SurgeDetector {
     "1hour": config.features.price_surge.negativeThreshold1Hour,
   };
 
-  private readonly volumeThresholdMultiplier =
-    config.surgeDetection.volumeThresholdMultiplier;
+  private readonly volumeThresholdMultiplier = 2.0; // Default volume multiplier
 
   /**
    * Detect price surges in the given price data

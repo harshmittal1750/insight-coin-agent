@@ -208,10 +208,6 @@ export interface Config {
     accessSecret: string;
   };
   surgeDetection: {
-    threshold10Min: number;
-    threshold30Min: number;
-    threshold1Hour: number;
-    volumeThresholdMultiplier: number;
     duplicatePreventionHours: number;
   };
   bot: {
@@ -247,10 +243,9 @@ export interface BotState {
   processedSurges: ProcessedSurge[];
   processedFeatures: ProcessedFeature[]; // New field for tracking all features
   lastRunTimestamp: Date;
-  tweetsThisHour: number;
-  hourlyResetTimestamp: Date;
+  tweetsToday: number; // Renamed for clarity - tracks daily tweets
+  dailyResetTimestamp: Date; // Single daily reset timestamp
   featureCountsToday: Record<FeatureType, number>; // Track daily feature counts
-  dailyResetTimestamp: Date;
 }
 
 // API Response types
@@ -278,21 +273,30 @@ export interface OpenAIPromptData {
 
 // Error types
 export class CryptoAPIError extends Error {
-  constructor(message: string, public statusCode?: number) {
+  constructor(
+    message: string,
+    public statusCode?: number
+  ) {
     super(message);
     this.name = "CryptoAPIError";
   }
 }
 
 export class TwitterAPIError extends Error {
-  constructor(message: string, public statusCode?: number) {
+  constructor(
+    message: string,
+    public statusCode?: number
+  ) {
     super(message);
     this.name = "TwitterAPIError";
   }
 }
 
 export class OpenAIAPIError extends Error {
-  constructor(message: string, public statusCode?: number) {
+  constructor(
+    message: string,
+    public statusCode?: number
+  ) {
     super(message);
     this.name = "OpenAIAPIError";
   }

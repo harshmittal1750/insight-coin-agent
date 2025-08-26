@@ -97,33 +97,33 @@ export class StateManager {
     const now = new Date();
 
     // Reset daily counter if needed (check if it's a new day)
-    const lastTweetDay = new Date(this.state.hourlyResetTimestamp).getDate();
+    const lastTweetDay = new Date(this.state.dailyResetTimestamp).getDate();
     const currentDay = now.getDate();
 
     if (
       currentDay !== lastTweetDay ||
-      isAfter(now, this.state.hourlyResetTimestamp)
+      isAfter(now, this.state.dailyResetTimestamp)
     ) {
-      this.state.tweetsThisHour = 0; // This tracks daily tweets, not hourly
+      this.state.tweetsToday = 0; // Reset daily tweet count
       // Set next reset to tomorrow at midnight
-      const nextMidnight = new Date(now);
-      nextMidnight.setHours(24, 0, 0, 0);
-      this.state.hourlyResetTimestamp = nextMidnight;
+      this.state.dailyResetTimestamp = startOfDay(
+        new Date(now.getTime() + 24 * 60 * 60 * 1000)
+      );
     }
 
     const maxDailyTweets = parseInt(process.env.MAX_TWEETS_PER_DAY || "17");
-    return this.state.tweetsThisHour < maxDailyTweets;
+    return this.state.tweetsToday < maxDailyTweets;
   }
 
   /**
    * Increment the tweet counter for today
    */
   public async incrementTweetCount(): Promise<void> {
-    this.state.tweetsThisHour++;
+    this.state.tweetsToday++;
     await this.saveState();
     const maxDailyTweets = parseInt(process.env.MAX_TWEETS_PER_DAY || "17");
     logger.info(
-      `📱 Twitter: Posted tweet ${this.state.tweetsThisHour}/${maxDailyTweets} for today`
+      `📱 Twitter: Posted tweet ${this.state.tweetsToday}/${maxDailyTweets} for today`
     );
   }
 
@@ -137,9 +137,9 @@ export class StateManager {
   } {
     const maxDailyTweets = parseInt(process.env.MAX_TWEETS_PER_DAY || "17");
     return {
-      current: this.state.tweetsThisHour,
+      current: this.state.tweetsToday,
       max: maxDailyTweets,
-      resetTime: new Date(this.state.hourlyResetTimestamp),
+      resetTime: new Date(this.state.dailyResetTimestamp),
     };
   }
 
@@ -425,8 +425,10 @@ export class StateManager {
       processedSurges: [],
       processedFeatures: [],
       lastRunTimestamp: now,
-      tweetsThisHour: 0,
-      hourlyResetTimestamp: new Date(now.getTime() + 60 * 60 * 1000), // Next hour
+      tweetsToday: 0,
+      dailyResetTimestamp: startOfDay(
+        new Date(now.getTime() + 24 * 60 * 60 * 1000)
+      ), // Tomorrow
       featureCountsToday: {
         price_surge: 0,
         volume_spike: 0,
@@ -436,7 +438,6 @@ export class StateManager {
         technical_pattern: 0,
         news_impact: 0,
       },
-      dailyResetTimestamp: tomorrow,
     };
   }
 
@@ -515,8 +516,8 @@ export class StateManager {
       state &&
       Array.isArray(state.processedSurges) &&
       typeof state.lastRunTimestamp === "string" &&
-      typeof state.tweetsThisHour === "number" &&
-      typeof state.hourlyResetTimestamp === "string"
+      typeof state.tweetsToday === "number" &&
+      typeof state.dailyResetTimestamp === "string"
       // processedFeatures, featureCountsToday, and dailyResetTimestamp are optional for backward compatibility
     );
   }

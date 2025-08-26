@@ -7,6 +7,7 @@ import {
 } from "../types";
 import { config } from "../config";
 import { logger, logAPIError } from "../utils/logger";
+import { getEnhancedTokenInfo, isLikelyMemecoin } from "../utils/tokenUtils";
 
 export class AIAnalyzer {
   private readonly openai: OpenAI;
@@ -20,22 +21,30 @@ export class AIAnalyzer {
   }
 
   /**
-   * Analyze a price surge using AI
+   * Analyze a price surge using AI with enhanced context
    * @param surge The detected surge to analyze
+   * @param mode Analysis mode: 'basic' for simple analysis, 'enhanced' for detailed analysis
    * @returns AI analysis of the surge
    */
-  public async analyzeSurge(surge: SurgeDetection): Promise<AIAnalysis> {
+  public async analyzeSurge(
+    surge: SurgeDetection,
+    mode: "basic" | "enhanced" = "enhanced"
+  ): Promise<AIAnalysis> {
     try {
       logger.info(`Analyzing ${surge.token.symbol} surge with AI`);
 
-      const prompt = this.createAnalysisPrompt({
-        tokenSymbol: surge.token.symbol,
-        currentPrice: surge.token.current_price,
-        surgePercentage: surge.surgePercentage,
-        timeframe: surge.timeframe,
-        volumeIncrease: surge.volumeIncrease,
-        marketCap: surge.token.market_cap,
-      });
+      const prompt = this.createAnalysisPrompt(
+        {
+          tokenSymbol: surge.token.symbol,
+          currentPrice: surge.token.current_price,
+          surgePercentage: surge.surgePercentage,
+          timeframe: surge.timeframe,
+          volumeIncrease: surge.volumeIncrease,
+          marketCap: surge.token.market_cap,
+        },
+        mode,
+        surge
+      );
 
       const completion = await this.openai.chat.completions.create({
         model: this.model,
@@ -95,13 +104,25 @@ export class AIAnalyzer {
   }
 
   /**
-   * Create a structured prompt for AI analysis
+   * Create a structured prompt for AI analysis with enhanced context
    * @param data Prompt data containing surge information
+   * @param mode Analysis mode
+   * @param surge Full surge detection data
    * @returns Formatted prompt string
    */
-  private createAnalysisPrompt(data: OpenAIPromptData): string {
-    return `
-Analyze this cryptocurrency price surge and provide a JSON response with the following structure:
+  private createAnalysisPrompt(
+    data: OpenAIPromptData,
+    mode: "basic" | "enhanced",
+    surge: SurgeDetection
+  ): string {
+    // Get enhanced token information
+    const enhancedInfo = getEnhancedTokenInfo(surge.token);
+    const isMemecoin = isLikelyMemecoin(surge.token.symbol, surge.token.name);
+    const direction = surge.direction === "down" ? "decrease" : "increase";
+    const directionEmoji = surge.direction === "down" ? "📉" : "📈";
+
+    const basePrompt = `
+Analyze this cryptocurrency price ${direction} and provide a JSON response with the following structure:
 
 {
   "summary": "Brief 1-2 sentence summary of the price movement",
@@ -114,30 +135,52 @@ Analyze this cryptocurrency price surge and provide a JSON response with the fol
 
 Token Information:
 - Symbol: ${data.tokenSymbol}
+- Name: ${surge.token.name}
 - Current Price: $${data.currentPrice.toLocaleString()}
-- Price Increase: ${data.surgePercentage.toFixed(2)}% in ${data.timeframe}
+- Price ${direction}: ${data.surgePercentage > 0 ? "+" : ""}${data.surgePercentage.toFixed(2)}% in ${data.timeframe}
 - Volume Increase: ${data.volumeIncrease}x
 - Market Cap: $${data.marketCap.toLocaleString()}
+- Network: ${enhancedInfo?.network || "Unknown"}
+- Token Type: ${isMemecoin ? "Memecoin/Community Token" : "Utility/Governance Token"}
+- Direction: ${surge.direction === "down" ? "Bearish Drop" : "Bullish Surge"} ${directionEmoji}`;
+
+    const enhancedContext =
+      mode === "enhanced"
+        ? `
+
+Enhanced Context:
+- This is a ${surge.significance} significance ${direction}
+- Volume to Market Cap Ratio: ${((surge.token.volume_24h / surge.token.market_cap) * 100).toFixed(2)}%
+- 24h Change: ${surge.token.price_change_24h.toFixed(2)}%
+- Trading Activity: ${surge.token.volume_24h > 10000000 ? "High" : surge.token.volume_24h > 1000000 ? "Medium" : "Low"}
+- Market Context: ${surge.token.market_cap > 1000000000 ? "Large Cap" : surge.token.market_cap > 100000000 ? "Mid Cap" : "Small Cap"}`
+        : "";
+
+    const guidelines = `
 
 Guidelines:
-1. Keep summary under 50 words
-2. Provide 2-3 potential reasons for the surge (technical, fundamental, or market-driven)
-3. Assess sentiment objectively
-4. Consider risk based on volatility and market conditions
-5. Provide 1-2 key actionable takeaways
+1. Keep summary under 50 words and engaging for crypto Twitter audience
+2. Provide 2-3 potential reasons for the ${direction} (technical, fundamental, or market-driven)
+3. Assess sentiment objectively based on ${direction} direction
+4. Consider risk based on volatility, market cap, and token type
+5. Provide 1-2 key actionable takeaways for traders/investors
 6. Set confidence level (0-1) based on available data quality
+7. ${mode === "enhanced" ? "Provide deeper technical and market insights" : "Keep analysis concise and accessible"}
 
 Focus on:
 - Market dynamics and trading patterns
-- Technical analysis perspectives
+- ${isMemecoin ? "Community sentiment and memecoin dynamics" : "Technical analysis and fundamental factors"}
 - Risk assessment for investors
-- General market context
+- ${enhancedInfo?.network ? `${enhancedInfo.network} network context` : "General market context"}
+- ${surge.direction === "down" ? "Support levels and recovery potential" : "Resistance levels and continuation potential"}
 
 Avoid:
 - Financial advice or predictions
 - Speculation without basis
 - Overly promotional language
-`;
+- Generic crypto jargon`;
+
+    return basePrompt + enhancedContext + guidelines;
   }
 
   /**
@@ -226,8 +269,8 @@ Avoid:
       surge.surgePercentage > 20
         ? "significant"
         : surge.surgePercentage > 10
-        ? "notable"
-        : "moderate";
+          ? "notable"
+          : "moderate";
 
     return {
       summary: `${
@@ -245,8 +288,8 @@ Avoid:
         surge.surgePercentage > 30
           ? "high"
           : surge.surgePercentage > 15
-          ? "medium"
-          : "low",
+            ? "medium"
+            : "low",
       keyTakeaways: [
         "Monitor volume for confirmation",
         "Consider market volatility",
