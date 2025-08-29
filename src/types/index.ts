@@ -248,6 +248,8 @@ export interface BotState {
   tweetsToday: number; // Renamed for clarity - tracks daily tweets
   dailyResetTimestamp: Date; // Single daily reset timestamp
   featureCountsToday: Record<FeatureType, number>; // Track daily feature counts
+  tweetsThisHour: number; // Track hourly tweets
+  hourlyResetTimestamp: Date; // Hourly reset timestamp
 }
 
 // API Response types

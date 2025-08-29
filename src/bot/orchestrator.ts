@@ -98,7 +98,17 @@ export class BotOrchestrator {
     let tweetsPosted = 0;
 
     try {
-      logger.info("Starting surge detection cycle...");
+      logger.info("🔄 Starting surge detection cycle...");
+
+      // Log current state for debugging
+      const state = stateManager.getState();
+      const rateLimitStatus = stateManager.getTwitterRateLimitStatus();
+      logger.info(
+        `📊 Current state: ${state.tweetsToday} tweets today, ${state.tweetsThisHour} this hour, ${state.processedSurges.length} processed surges`
+      );
+      logger.info(
+        `📱 Rate limit: ${rateLimitStatus.current}/${rateLimitStatus.max} daily, ${rateLimitStatus.hourly.current}/${rateLimitStatus.hourly.max} hourly`
+      );
 
       // Update last run timestamp
       await stateManager.updateLastRunTimestamp();
@@ -114,10 +124,21 @@ export class BotOrchestrator {
       const rawSurges = surgeDetector.detectSurges(priceData);
       surgesFound = rawSurges.length;
 
+      logger.info(
+        `🎯 Detected ${surgesFound} raw surges from ${priceData.length} tokens`
+      );
+
       if (rawSurges.length === 0) {
-        logger.info("No surges detected in this cycle");
+        logger.info("❌ No surges detected in this cycle");
         return;
       }
+
+      // Log the detected surges for debugging
+      rawSurges.forEach((surge, index) => {
+        logger.info(
+          `   ${index + 1}. ${surge.token.symbol}: ${surge.direction === "up" ? "+" : ""}${surge.surgePercentage.toFixed(2)}% (${surge.significance})`
+        );
+      });
 
       // Step 3: Filter and prioritize surges (use lower threshold for gem hunting)
       const minMarketCap = parseInt(
@@ -130,15 +151,22 @@ export class BotOrchestrator {
       const prioritizedSurges = surgeDetector.prioritizeSurges(filteredSurges);
 
       // Step 4: Check for duplicates and rate limits
+      logger.info(
+        `🔍 Filtering ${prioritizedSurges.length} prioritized surges...`
+      );
       const validSurges = this.filterValidSurges(prioritizedSurges);
 
+      logger.info(
+        `✅ ${validSurges.length} valid surges after filtering (${prioritizedSurges.length - validSurges.length} filtered out)`
+      );
+
       if (validSurges.length === 0) {
-        logger.info("No valid surges to process after filtering");
+        logger.info("❌ No valid surges to process after filtering");
         return;
       }
 
-      // Step 5: Analyze and tweet valid surges
-      tweetsPosted = await this.processValidSurges(validSurges);
+      // Step 5: Analyze and tweet valid surges (only 1 per cycle for hourly limit)
+      tweetsPosted = await this.processValidSurges(validSurges, 1); // Limit to 1 tweet per cycle
     } catch (error) {
       logger.error("Error in detection cycle:", error);
     } finally {
@@ -330,10 +358,18 @@ export class BotOrchestrator {
   /**
    * Process valid surges with AI analysis and tweet posting
    */
-  private async processValidSurges(surges: SurgeDetection[]): Promise<number> {
+  private async processValidSurges(surges: SurgeDetection[], maxTweets?: number): Promise<number> {
     let tweetsPosted = 0;
+    const limit = maxTweets || surges.length; // Default to all surges if no limit specified
+
+    logger.info(`📝 Processing up to ${limit} surge(s) from ${surges.length} valid surges`);
 
     for (const surge of surges) {
+      // Stop if we've reached the tweet limit for this cycle
+      if (tweetsPosted >= limit) {
+        logger.info(`⏸️ Reached tweet limit for this cycle (${tweetsPosted}/${limit})`);
+        break;
+      }
       try {
         // Check rate limit again (in case it changed during processing)
         if (!stateManager.canPostTweet()) {
@@ -382,10 +418,13 @@ export class BotOrchestrator {
 
           tweetsPosted++;
 
-          // Add delay between tweets to avoid rate limits
-          if (tweetsPosted < surges.length) {
-            logger.info("Waiting 30 seconds before next tweet...");
-            await this.delay(30000);
+          // No delay needed since we're only posting 1 tweet per cycle (hourly limit)
+          logger.info(`✅ Tweet posted successfully (${tweetsPosted}/${limit} for this cycle)`);
+          
+          // Break after first successful tweet to respect hourly limit
+          if (tweetsPosted >= limit) {
+            logger.info(`🕐 Hourly tweet limit reached, stopping cycle`);
+            break;
           }
         } catch (error) {
           logAPIError("Tweet Posting", error as Error);

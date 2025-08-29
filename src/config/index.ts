@@ -50,7 +50,7 @@ export class ConfigManager {
         checkIntervalMinutes: parseInt(
           process.env.CHECK_INTERVAL_MINUTES || "10"
         ),
-        maxTweetsPerHour: parseInt(process.env.MAX_TWEETS_PER_HOUR || "6"),
+        maxTweetsPerHour: parseInt(process.env.MAX_TWEETS_PER_HOUR || "1"),
         logLevel: process.env.LOG_LEVEL || "info",
       },
       features: this.loadFeatureConfig(),

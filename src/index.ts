@@ -22,9 +22,14 @@ class CryptoSurgeBot {
       await botOrchestrator.initialize();
 
       // Check if running as a cron job (Railway environment)
-      const isRailwayEnvironment = process.env.NODE_ENV === "production";
-      const runMode =
-        process.env.RUN_MODE || (isRailwayEnvironment ? "cron" : "continuous");
+      // Railway should run continuously, not as cron (Railway doesn't have built-in cron)
+      const isRailwayEnvironment = process.env.RAILWAY_ENVIRONMENT;
+      const runMode = process.env.RUN_MODE || "continuous"; // Default to continuous mode
+
+      // Log the detected environment and run mode
+      logger.info(
+        `🔍 Environment: ${isRailwayEnvironment ? "Railway" : "Local"}, Run Mode: ${runMode}`
+      );
 
       if (runMode === "cron") {
         await this.runAsCronJob();
@@ -61,11 +66,17 @@ class CryptoSurgeBot {
   private async runContinuously(): Promise<void> {
     logger.info("🔄 Running in continuous mode");
 
-    // Start the bot with internal scheduling
-    await botOrchestrator.start();
+    try {
+      // Start the bot with internal scheduling
+      await botOrchestrator.start();
+      logger.info("✅ Bot orchestrator started successfully");
 
-    // Set up graceful shutdown
-    this.setupGracefulShutdown();
+      // Set up graceful shutdown
+      this.setupGracefulShutdown();
+    } catch (error) {
+      logger.error("❌ Failed to start bot orchestrator:", error);
+      throw error;
+    }
 
     // Optional: Set up a cron schedule for additional reliability
     if (config.bot.checkIntervalMinutes <= 60) {
@@ -521,12 +532,54 @@ async function main(): Promise<void> {
     case "status":
       await botOrchestrator.initialize();
       bot.displayStatus();
+
+      // Also show detailed state information
+      const { stateManager } = await import("./services/stateManager");
+      const state = stateManager.getState();
+      const rateLimitStatus = stateManager.getTwitterRateLimitStatus();
+
+      logger.info("\n📊 Detailed State Information:");
+      logger.info(
+        `   📱 Tweets today: ${rateLimitStatus.current}/${rateLimitStatus.max}`
+      );
+      logger.info(
+        `   🕐 Tweets this hour: ${rateLimitStatus.hourly.current}/${rateLimitStatus.hourly.max}`
+      );
+      logger.info(
+        `   🌅 Daily reset: ${rateLimitStatus.resetTime.toISOString()}`
+      );
+      logger.info(
+        `   ⏰ Hourly reset: ${rateLimitStatus.hourly.resetTime.toISOString()}`
+      );
+      logger.info(`   📝 Processed surges: ${state.processedSurges.length}`);
+      logger.info(`   🔄 Last run: ${state.lastRunTimestamp.toISOString()}`);
+
+      if (state.processedSurges.length > 0) {
+        logger.info("\n📋 Recent processed surges:");
+        state.processedSurges.slice(-5).forEach((surge, index) => {
+          const direction =
+            surge.direction === "up"
+              ? "🚀"
+              : surge.direction === "down"
+                ? "⚡"
+                : "📊";
+          logger.info(
+            `   ${direction} ${surge.tokenSymbol}: ${surge.surgePercentage?.toFixed(2)}% at ${surge.timestamp.toISOString()}`
+          );
+        });
+      }
+
       process.exit(0);
       break;
 
     case "test":
       logger.info("🧪 Running test cycle...");
       await botOrchestrator.initialize();
+
+      // Show current status first
+      const status = botOrchestrator.getStatus();
+      logger.info(`📊 Bot Status: ${JSON.stringify(status, null, 2)}`);
+
       await botOrchestrator.manualTrigger();
       process.exit(0);
       break;
@@ -612,6 +665,34 @@ async function main(): Promise<void> {
         logger.info(`✅ Weekly hot projects posted! Tweet ID: ${tweetId}`);
       } catch (error) {
         logger.error("Failed to post weekly hot projects:", error);
+        process.exit(1);
+      }
+      process.exit(0);
+      break;
+
+    case "reset-daily":
+      logger.info("🔄 Forcing daily reset...");
+      try {
+        await botOrchestrator.initialize();
+        const { stateManager } = await import("./services/stateManager");
+        await stateManager.forceDailyReset();
+        logger.info("✅ Daily reset completed successfully");
+      } catch (error) {
+        logger.error("Failed to reset daily counter:", error);
+        process.exit(1);
+      }
+      process.exit(0);
+      break;
+
+    case "reset-hourly":
+      logger.info("🕐 Forcing hourly reset...");
+      try {
+        await botOrchestrator.initialize();
+        const { stateManager } = await import("./services/stateManager");
+        await stateManager.forceHourlyReset();
+        logger.info("✅ Hourly reset completed successfully");
+      } catch (error) {
+        logger.error("Failed to reset hourly counter:", error);
         process.exit(1);
       }
       process.exit(0);

@@ -169,40 +169,97 @@ export class StateManager {
   }
 
   /**
-   * Check if we can post more tweets today
+   * Check if we can post more tweets (both daily and hourly limits)
    * @returns True if we can post another tweet
    */
   public canPostTweet(): boolean {
     const now = new Date();
 
     // Reset daily counter if needed (check if it's a new day)
-    const lastTweetDay = new Date(this.state.dailyResetTimestamp).getDate();
-    const currentDay = now.getDate();
+    if (isAfter(now, this.state.dailyResetTimestamp)) {
+      logger.info(
+        `🔄 Daily reset triggered: ${this.state.dailyResetTimestamp.toISOString()} -> ${now.toISOString()}`
+      );
+      logger.info(
+        `📊 Resetting daily tweet count from ${this.state.tweetsToday} to 0`
+      );
 
-    if (
-      currentDay !== lastTweetDay ||
-      isAfter(now, this.state.dailyResetTimestamp)
-    ) {
       this.state.tweetsToday = 0; // Reset daily tweet count
+
       // Set next reset to tomorrow at midnight
-      this.state.dailyResetTimestamp = startOfDay(
+      const tomorrow = startOfDay(
         new Date(now.getTime() + 24 * 60 * 60 * 1000)
+      );
+      this.state.dailyResetTimestamp = tomorrow;
+
+      logger.info(`⏰ Next daily reset scheduled for: ${tomorrow.toISOString()}`);
+
+      // Save the state immediately after reset
+      this.saveState().catch((error) => {
+        logger.error("Failed to save state after daily reset:", error);
+      });
+    }
+
+    // Reset hourly counter if needed (check if it's a new hour)
+    if (isAfter(now, this.state.hourlyResetTimestamp)) {
+      logger.info(
+        `🕐 Hourly reset triggered: ${this.state.hourlyResetTimestamp.toISOString()} -> ${now.toISOString()}`
+      );
+      logger.info(
+        `📊 Resetting hourly tweet count from ${this.state.tweetsThisHour} to 0`
+      );
+
+      this.state.tweetsThisHour = 0; // Reset hourly tweet count
+
+      // Set next reset to next hour
+      const nextHour = new Date(now);
+      nextHour.setHours(nextHour.getHours() + 1, 0, 0, 0); // Next hour at :00 minutes
+      this.state.hourlyResetTimestamp = nextHour;
+
+      logger.info(`⏰ Next hourly reset scheduled for: ${nextHour.toISOString()}`);
+
+      // Save the state immediately after reset
+      this.saveState().catch((error) => {
+        logger.error("Failed to save state after hourly reset:", error);
+      });
+    }
+
+    // Check daily limit
+    const maxDailyTweets = parseInt(process.env.MAX_TWEETS_PER_DAY || "17");
+    const canPostDaily = this.state.tweetsToday < maxDailyTweets;
+
+    // Check hourly limit (1 tweet per hour)
+    const maxHourlyTweets = parseInt(process.env.MAX_TWEETS_PER_HOUR || "1");
+    const canPostHourly = this.state.tweetsThisHour < maxHourlyTweets;
+
+    if (!canPostDaily) {
+      logger.info(
+        `📱 Daily tweet limit reached: ${this.state.tweetsToday}/${maxDailyTweets}`
       );
     }
 
-    const maxDailyTweets = parseInt(process.env.MAX_TWEETS_PER_DAY || "17");
-    return this.state.tweetsToday < maxDailyTweets;
+    if (!canPostHourly) {
+      logger.info(
+        `🕐 Hourly tweet limit reached: ${this.state.tweetsThisHour}/${maxHourlyTweets} (resets at ${this.state.hourlyResetTimestamp.toISOString()})`
+      );
+    }
+
+    return canPostDaily && canPostHourly;
   }
 
   /**
-   * Increment the tweet counter for today
+   * Increment the tweet counters (both daily and hourly)
    */
   public async incrementTweetCount(): Promise<void> {
     this.state.tweetsToday++;
+    this.state.tweetsThisHour++;
     await this.saveState();
+    
     const maxDailyTweets = parseInt(process.env.MAX_TWEETS_PER_DAY || "17");
+    const maxHourlyTweets = parseInt(process.env.MAX_TWEETS_PER_HOUR || "1");
+    
     logger.info(
-      `📱 Twitter: Posted tweet ${this.state.tweetsToday}/${maxDailyTweets} for today`
+      `📱 Twitter: Posted tweet ${this.state.tweetsToday}/${maxDailyTweets} for today, ${this.state.tweetsThisHour}/${maxHourlyTweets} this hour`
     );
   }
 
@@ -213,12 +270,24 @@ export class StateManager {
     current: number;
     max: number;
     resetTime: Date;
+    hourly: {
+      current: number;
+      max: number;
+      resetTime: Date;
+    };
   } {
     const maxDailyTweets = parseInt(process.env.MAX_TWEETS_PER_DAY || "17");
+    const maxHourlyTweets = parseInt(process.env.MAX_TWEETS_PER_HOUR || "1");
+    
     return {
       current: this.state.tweetsToday,
       max: maxDailyTweets,
       resetTime: new Date(this.state.dailyResetTimestamp),
+      hourly: {
+        current: this.state.tweetsThisHour,
+        max: maxHourlyTweets,
+        resetTime: new Date(this.state.hourlyResetTimestamp),
+      },
     };
   }
 
@@ -427,10 +496,12 @@ export class StateManager {
         ...this.createInitialState(), // Start with initial state as base
         ...parsedState, // Override with loaded values
         lastRunTimestamp: new Date(parsedState.lastRunTimestamp),
-        hourlyResetTimestamp: new Date(parsedState.hourlyResetTimestamp),
         dailyResetTimestamp: parsedState.dailyResetTimestamp
           ? new Date(parsedState.dailyResetTimestamp)
           : this.createInitialState().dailyResetTimestamp,
+        hourlyResetTimestamp: parsedState.hourlyResetTimestamp
+          ? new Date(parsedState.hourlyResetTimestamp)
+          : this.createInitialState().hourlyResetTimestamp,
         processedSurges: (parsedState.processedSurges || []).map(
           (surge: any) => ({
             ...surge,
@@ -447,6 +518,7 @@ export class StateManager {
           ...this.createInitialState().featureCountsToday,
           ...(parsedState.featureCountsToday || {}),
         },
+        tweetsThisHour: parsedState.tweetsThisHour || 0,
       };
 
       logger.info(
@@ -500,6 +572,9 @@ export class StateManager {
     tomorrow.setDate(tomorrow.getDate() + 1);
     tomorrow.setHours(0, 0, 0, 0);
 
+    const nextHour = new Date(now);
+    nextHour.setHours(nextHour.getHours() + 1, 0, 0, 0);
+
     return {
       processedSurges: [],
       processedFeatures: [],
@@ -517,6 +592,8 @@ export class StateManager {
         technical_pattern: 0,
         news_impact: 0,
       },
+      tweetsThisHour: 0,
+      hourlyResetTimestamp: nextHour,
     };
   }
 
@@ -527,6 +604,43 @@ export class StateManager {
     this.state = this.createInitialState();
     await this.saveState();
     logger.info("State has been reset");
+  }
+
+  /**
+   * Force daily reset (for debugging)
+   */
+  public async forceDailyReset(): Promise<void> {
+    const now = new Date();
+    logger.info(`🔄 Forcing daily reset...`);
+    logger.info(`📊 Current daily tweet count: ${this.state.tweetsToday}`);
+
+    this.state.tweetsToday = 0;
+    const tomorrow = startOfDay(new Date(now.getTime() + 24 * 60 * 60 * 1000));
+    this.state.dailyResetTimestamp = tomorrow;
+
+    await this.saveState();
+    logger.info(
+      `✅ Daily reset completed. Next reset: ${tomorrow.toISOString()}`
+    );
+  }
+
+  /**
+   * Force hourly reset (for debugging)
+   */
+  public async forceHourlyReset(): Promise<void> {
+    const now = new Date();
+    logger.info(`🕐 Forcing hourly reset...`);
+    logger.info(`📊 Current hourly tweet count: ${this.state.tweetsThisHour}`);
+
+    this.state.tweetsThisHour = 0;
+    const nextHour = new Date(now);
+    nextHour.setHours(nextHour.getHours() + 1, 0, 0, 0);
+    this.state.hourlyResetTimestamp = nextHour;
+
+    await this.saveState();
+    logger.info(
+      `✅ Hourly reset completed. Next reset: ${nextHour.toISOString()}`
+    );
   }
 
   /**
