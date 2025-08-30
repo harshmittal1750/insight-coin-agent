@@ -43,7 +43,7 @@ export class ConfigManager {
       },
       surgeDetection: {
         duplicatePreventionHours: parseInt(
-          process.env.DUPLICATE_PREVENTION_HOURS || "4"
+          process.env.DUPLICATE_PREVENTION_HOURS || "2"
         ),
       },
       bot: {

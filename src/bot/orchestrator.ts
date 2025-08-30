@@ -33,6 +33,9 @@ export class BotOrchestrator {
       // Initialize state manager
       await stateManager.initialize();
 
+      // Auto-cleanup old state on startup to prevent stale duplicates
+      await this.performStartupCleanup();
+
       // Test API connections
       await this.testConnections();
 
@@ -162,6 +165,17 @@ export class BotOrchestrator {
 
       if (validSurges.length === 0) {
         logger.info("❌ No valid surges to process after filtering");
+
+        // Smart fallback: try to find any significant movement that hasn't been posted recently
+        const fallbackSurge = await this.findFallbackSurge(prioritizedSurges);
+        if (fallbackSurge) {
+          logger.info(
+            `🔄 Using fallback surge: ${fallbackSurge.token.symbol} (${fallbackSurge.surgePercentage.toFixed(2)}%)`
+          );
+          tweetsPosted = await this.processValidSurges([fallbackSurge], 1);
+        } else {
+          logger.info("🚫 No fallback surges available, skipping cycle");
+        }
         return;
       }
 
@@ -322,6 +336,46 @@ export class BotOrchestrator {
   }
 
   /**
+   * Find a fallback surge when all regular surges are filtered as duplicates
+   */
+  private async findFallbackSurge(
+    surges: SurgeDetection[]
+  ): Promise<SurgeDetection | null> {
+    // Look for surges that are significantly different from recent ones
+    for (const surge of surges) {
+      const recentSurges = stateManager
+        .getState()
+        .processedSurges.filter((ps) => ps.tokenSymbol === surge.token.symbol)
+        .filter((ps) => {
+          const hoursAgo =
+            (Date.now() - ps.timestamp.getTime()) / (1000 * 60 * 60);
+          return hoursAgo < 6; // Look at last 6 hours
+        });
+
+      if (recentSurges.length === 0) {
+        // No recent surges for this token
+        continue;
+      }
+
+      // Check if this surge is significantly larger than recent ones
+      const maxRecentMagnitude = Math.max(
+        ...recentSurges.map((rs) => Math.abs(rs.surgePercentage || 0))
+      );
+      const currentMagnitude = Math.abs(surge.surgePercentage);
+
+      if (currentMagnitude > maxRecentMagnitude * 1.5) {
+        // This surge is 50% larger than recent ones - worth posting
+        logger.info(
+          `📈 Fallback: ${surge.token.symbol} surge (${currentMagnitude.toFixed(2)}%) is 50% larger than recent max (${maxRecentMagnitude.toFixed(2)}%)`
+        );
+        return surge;
+      }
+    }
+
+    return null;
+  }
+
+  /**
    * Filter surges to remove duplicates and check rate limits
    */
   private filterValidSurges(surges: SurgeDetection[]): SurgeDetection[] {
@@ -358,16 +412,23 @@ export class BotOrchestrator {
   /**
    * Process valid surges with AI analysis and tweet posting
    */
-  private async processValidSurges(surges: SurgeDetection[], maxTweets?: number): Promise<number> {
+  private async processValidSurges(
+    surges: SurgeDetection[],
+    maxTweets?: number
+  ): Promise<number> {
     let tweetsPosted = 0;
     const limit = maxTweets || surges.length; // Default to all surges if no limit specified
 
-    logger.info(`📝 Processing up to ${limit} surge(s) from ${surges.length} valid surges`);
+    logger.info(
+      `📝 Processing up to ${limit} surge(s) from ${surges.length} valid surges`
+    );
 
     for (const surge of surges) {
       // Stop if we've reached the tweet limit for this cycle
       if (tweetsPosted >= limit) {
-        logger.info(`⏸️ Reached tweet limit for this cycle (${tweetsPosted}/${limit})`);
+        logger.info(
+          `⏸️ Reached tweet limit for this cycle (${tweetsPosted}/${limit})`
+        );
         break;
       }
       try {
@@ -419,8 +480,10 @@ export class BotOrchestrator {
           tweetsPosted++;
 
           // No delay needed since we're only posting 1 tweet per cycle (hourly limit)
-          logger.info(`✅ Tweet posted successfully (${tweetsPosted}/${limit} for this cycle)`);
-          
+          logger.info(
+            `✅ Tweet posted successfully (${tweetsPosted}/${limit} for this cycle)`
+          );
+
           // Break after first successful tweet to respect hourly limit
           if (tweetsPosted >= limit) {
             logger.info(`🕐 Hourly tweet limit reached, stopping cycle`);
@@ -776,6 +839,52 @@ export class BotOrchestrator {
       );
     } catch (error) {
       logger.error("❌ Failed to list tokens:", error);
+    }
+  }
+
+  /**
+   * Perform startup cleanup to ensure fresh state
+   */
+  private async performStartupCleanup(): Promise<void> {
+    try {
+      logger.info("🧹 Performing startup cleanup...");
+
+      const state = stateManager.getState();
+      const now = new Date();
+
+      // Count old surges (older than duplicate prevention window)
+      const duplicatePreventionHours = 2; // Match our new config
+      const cutoffTime = new Date(
+        now.getTime() - duplicatePreventionHours * 60 * 60 * 1000
+      );
+
+      const oldSurges = state.processedSurges.filter(
+        (surge) => surge.timestamp < cutoffTime
+      );
+
+      if (oldSurges.length > 0) {
+        logger.info(
+          `🗑️ Found ${oldSurges.length} old processed surges (>${duplicatePreventionHours}h), cleaning up...`
+        );
+
+        // Force cleanup of old surges
+        await stateManager.forceCleanupOldSurges();
+
+        logger.info(`✅ Cleanup completed, ready for fresh surge detection`);
+      } else {
+        logger.info(`✅ State is clean, no old surges found`);
+      }
+
+      // Reset hourly counter if we're in a new hour (auto-recovery)
+      const rateLimitStatus = stateManager.getTwitterRateLimitStatus();
+      if (now > rateLimitStatus.hourly.resetTime) {
+        logger.info(
+          `🕐 Auto-resetting hourly counter (was ${rateLimitStatus.hourly.current}/${rateLimitStatus.hourly.max})`
+        );
+        await stateManager.forceHourlyReset();
+      }
+    } catch (error) {
+      logger.warn("Startup cleanup failed, continuing anyway:", error);
     }
   }
 

@@ -48,12 +48,26 @@ export class StateManager {
     surgePercentage: number,
     direction?: "up" | "down"
   ): boolean {
-    const cutoffTime = subHours(new Date(), this.duplicatePreventionHours);
+    const now = new Date();
+    const cutoffTime = subHours(now, this.duplicatePreventionHours);
+
+    // Simplified logging for production
+    const previousSurgesCount = this.state.processedSurges.filter(
+      (s) => s.tokenSymbol === tokenSymbol
+    ).length;
+    if (previousSurgesCount > 0) {
+      logger.info(
+        `🔍 Checking ${previousSurgesCount} previous ${tokenSymbol} surges for duplicates`
+      );
+    }
 
     // Enhanced duplicate detection with multiple criteria
     const recentSurge = this.state.processedSurges.find((surge) => {
       if (surge.tokenSymbol !== tokenSymbol) return false;
-      if (!isAfter(surge.timestamp, cutoffTime)) return false;
+
+      if (!isAfter(surge.timestamp, cutoffTime)) {
+        return false; // Skip old surges, continue searching
+      }
 
       // If we have direction info, use smarter duplicate detection
       if (direction && surge.surgePercentage !== undefined) {
@@ -118,9 +132,8 @@ export class StateManager {
             : "movement";
 
       logger.info(
-        `Duplicate ${currentDirectionText} detected for ${tokenSymbol}. ` +
-          `Last ${recentDirection}: ${recentSurge.timestamp.toISOString()} ` +
-          `(${recentSurge.surgePercentage?.toFixed(2)}% vs current ${surgePercentage.toFixed(2)}%)`
+        `⏭️ Duplicate ${currentDirectionText} detected for ${tokenSymbol}: ` +
+          `${recentSurge.surgePercentage?.toFixed(2)}% vs current ${surgePercentage.toFixed(2)}%`
       );
       return true;
     }
@@ -192,7 +205,9 @@ export class StateManager {
       );
       this.state.dailyResetTimestamp = tomorrow;
 
-      logger.info(`⏰ Next daily reset scheduled for: ${tomorrow.toISOString()}`);
+      logger.info(
+        `⏰ Next daily reset scheduled for: ${tomorrow.toISOString()}`
+      );
 
       // Save the state immediately after reset
       this.saveState().catch((error) => {
@@ -216,7 +231,9 @@ export class StateManager {
       nextHour.setHours(nextHour.getHours() + 1, 0, 0, 0); // Next hour at :00 minutes
       this.state.hourlyResetTimestamp = nextHour;
 
-      logger.info(`⏰ Next hourly reset scheduled for: ${nextHour.toISOString()}`);
+      logger.info(
+        `⏰ Next hourly reset scheduled for: ${nextHour.toISOString()}`
+      );
 
       // Save the state immediately after reset
       this.saveState().catch((error) => {
@@ -254,10 +271,10 @@ export class StateManager {
     this.state.tweetsToday++;
     this.state.tweetsThisHour++;
     await this.saveState();
-    
+
     const maxDailyTweets = parseInt(process.env.MAX_TWEETS_PER_DAY || "17");
     const maxHourlyTweets = parseInt(process.env.MAX_TWEETS_PER_HOUR || "1");
-    
+
     logger.info(
       `📱 Twitter: Posted tweet ${this.state.tweetsToday}/${maxDailyTweets} for today, ${this.state.tweetsThisHour}/${maxHourlyTweets} this hour`
     );
@@ -278,7 +295,7 @@ export class StateManager {
   } {
     const maxDailyTweets = parseInt(process.env.MAX_TWEETS_PER_DAY || "17");
     const maxHourlyTweets = parseInt(process.env.MAX_TWEETS_PER_HOUR || "1");
-    
+
     return {
       current: this.state.tweetsToday,
       max: maxDailyTweets,
@@ -641,6 +658,27 @@ export class StateManager {
     logger.info(
       `✅ Hourly reset completed. Next reset: ${nextHour.toISOString()}`
     );
+  }
+
+  /**
+   * Force cleanup of old processed surges (for startup cleanup)
+   */
+  public async forceCleanupOldSurges(): Promise<void> {
+    const now = new Date();
+    const cutoffTime = new Date(
+      now.getTime() - this.duplicatePreventionHours * 2 * 60 * 60 * 1000
+    ); // 2x prevention window
+
+    const initialCount = this.state.processedSurges.length;
+    this.state.processedSurges = this.state.processedSurges.filter(
+      (surge) => surge.timestamp > cutoffTime
+    );
+
+    const removedCount = initialCount - this.state.processedSurges.length;
+    if (removedCount > 0) {
+      await this.saveState();
+      logger.info(`🗑️ Force cleaned up ${removedCount} old processed surges`);
+    }
   }
 
   /**
