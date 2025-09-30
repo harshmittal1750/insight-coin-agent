@@ -82,7 +82,11 @@ export class WeeklyHotProjectsService {
       for (const token of filteredTokens) {
         // Try to get Twitter handle and logo
         const twitterHandle = await this.getTwitterHandle(token.symbol);
-        const logoUrl = await this.getTokenLogo(token.symbol);
+        const logoUrl = await this.getTokenLogo(
+          token.symbol,
+          token.name,
+          token.id
+        );
 
         const hotProject: HotProject = {
           name: token.name,
@@ -104,6 +108,15 @@ export class WeeklyHotProjectsService {
       }
 
       logger.info(`✅ Found ${hotProjects.length} hot projects`);
+
+      // Log project details
+      logger.info("📊 Hot projects details:");
+      hotProjects.forEach((project, index) => {
+        logger.info(
+          `   ${index + 1}. ${project.symbol} (${project.name}) - +${project.change7d.toFixed(1)}% | $${(project.marketCap / 1_000_000_000).toFixed(1)}B`
+        );
+      });
+
       return hotProjects;
     } catch (error) {
       logger.error("Failed to fetch weekly hot projects:", error);
@@ -627,74 +640,159 @@ export class WeeklyHotProjectsService {
   /**
    * Get token logo URL with multiple fallback sources
    */
-  private async getTokenLogo(symbol: string): Promise<string | undefined> {
+  private async getTokenLogo(
+    symbol: string,
+    name?: string,
+    tokenId?: string
+  ): Promise<string | undefined> {
     const symbolLower = symbol.toLowerCase();
+    const nameLower = name?.toLowerCase() || "";
 
     // Define multiple logo sources in priority order
     const logoSources = [
-      // CoinGecko API (most reliable) - try both symbol and coin ID
+      // Use token ID directly if it looks like a CoinGecko ID
+      async () => {
+        if (tokenId && !tokenId.includes("_") && tokenId.length > 3) {
+          try {
+            const response = await fetch(
+              `https://api.coingecko.com/api/v3/coins/${tokenId}`
+            );
+            if (response.ok) {
+              const data = await response.json();
+              const logoUrl =
+                data?.image?.large || data?.image?.small || data?.image?.thumb;
+              if (logoUrl) {
+                logger.info(
+                  `✅ Logo found via token ID for ${symbol}: ${logoUrl}`
+                );
+                return logoUrl;
+              }
+            }
+          } catch (error) {
+            // Continue to next source
+          }
+        }
+        return null;
+      },
+
+      // CoinGecko API with known coin ID mapping
       async () => {
         try {
-          // First try with the known coin ID mapping
           const coinId = this.getCoinGeckoId(symbol);
           const response = await fetch(
             `https://api.coingecko.com/api/v3/coins/${coinId}`
           );
           if (response.ok) {
             const data = await response.json();
-            return (
-              data?.image?.large || data?.image?.small || data?.image?.thumb
-            );
+            const logoUrl =
+              data?.image?.large || data?.image?.small || data?.image?.thumb;
+            if (logoUrl) {
+              logger.info(
+                `✅ Logo found via CoinGecko ID for ${symbol}: ${logoUrl}`
+              );
+              return logoUrl;
+            }
           }
         } catch (error) {
-          logger.warn(`CoinGecko logo failed for ${symbol}:`, error);
+          // Continue to next source
         }
         return null;
       },
 
-      // CoinGecko search API fallback
+      // CoinGecko search API - search by symbol first
       async () => {
         try {
           const searchResponse = await fetch(
-            `https://api.coingecko.com/api/v3/search?query=${symbolLower}`
+            `https://api.coingecko.com/api/v3/search?query=${symbol}`
+          );
+          if (searchResponse.ok) {
+            const searchData = await searchResponse.json();
+            // Look for exact symbol match first
+            let coin = searchData.coins?.find(
+              (c: any) => c.symbol?.toLowerCase() === symbolLower
+            );
+
+            // If no exact match, try partial name match
+            if (!coin && name) {
+              coin = searchData.coins?.find(
+                (c: any) =>
+                  c.name?.toLowerCase().includes(nameLower) ||
+                  nameLower.includes(c.name?.toLowerCase())
+              );
+            }
+
+            if (coin?.large || coin?.thumb) {
+              const logoUrl = coin.large || coin.thumb;
+              logger.info(
+                `✅ Logo found via CoinGecko search for ${symbol}: ${logoUrl}`
+              );
+              return logoUrl;
+            }
+          }
+        } catch (error) {
+          // Continue to next source
+        }
+        return null;
+      },
+
+      // CoinGecko search by name if available
+      async () => {
+        if (!name) return null;
+        try {
+          const searchResponse = await fetch(
+            `https://api.coingecko.com/api/v3/search?query=${encodeURIComponent(name)}`
           );
           if (searchResponse.ok) {
             const searchData = await searchResponse.json();
             const coin = searchData.coins?.find(
-              (c: any) => c.symbol?.toLowerCase() === symbolLower
+              (c: any) =>
+                c.symbol?.toLowerCase() === symbolLower ||
+                c.name?.toLowerCase() === nameLower
             );
             if (coin?.large || coin?.thumb) {
-              return coin.large || coin.thumb;
+              const logoUrl = coin.large || coin.thumb;
+              logger.info(
+                `✅ Logo found via name search for ${symbol}: ${logoUrl}`
+              );
+              return logoUrl;
             }
           }
         } catch (error) {
-          logger.warn(`CoinGecko search failed for ${symbol}:`, error);
+          // Continue to next source
         }
         return null;
       },
 
-      // CryptoLogos.cc
+      // Static mapping for major tokens (most reliable)
+      () => {
+        const logoUrl = this.getStaticLogoUrl(symbol);
+        if (logoUrl) {
+          logger.info(
+            `✅ Logo found via static mapping for ${symbol}: ${logoUrl}`
+          );
+        }
+        return logoUrl;
+      },
+
+      // CryptoLogos.cc - multiple formats
       () =>
         `https://cryptologos.cc/logos/${symbolLower}-${symbolLower}-logo.png`,
-
-      // Alternative CryptoLogos format
       () => `https://cryptologos.cc/logos/${symbolLower}-logo.png`,
-
-      // CoinMarketCap style
       () =>
-        `https://s2.coinmarketcap.com/static/img/coins/64x64/${this.getCMCId(
-          symbol
-        )}.png`,
+        `https://cryptologos.cc/logos/${nameLower?.replace(/\s+/g, "-")}-logo.png`,
 
       // GitHub crypto icons
       () =>
         `https://raw.githubusercontent.com/spothq/cryptocurrency-icons/master/32/color/${symbolLower}.png`,
+      () =>
+        `https://raw.githubusercontent.com/spothq/cryptocurrency-icons/master/64/color/${symbolLower}.png`,
 
       // Token icons from popular projects
       () => `https://tokens.1inch.io/${this.getTokenAddress(symbol)}.png`,
 
-      // Static mapping for major tokens
-      () => this.getStaticLogoUrl(symbol),
+      // CoinMarketCap style
+      () =>
+        `https://s2.coinmarketcap.com/static/img/coins/64x64/${this.getCMCId(symbol)}.png`,
     ];
 
     // Try each source until we find a working one
@@ -702,7 +800,6 @@ export class WeeklyHotProjectsService {
       try {
         const logoUrl = await source();
         if (logoUrl && (await this.validateImageUrl(logoUrl))) {
-          logger.info(`✅ Logo found for ${symbol}: ${logoUrl}`);
           return logoUrl;
         }
       } catch (error) {
@@ -739,11 +836,18 @@ export class WeeklyHotProjectsService {
    */
   private getCoinGeckoId(symbol: string): string {
     const coinIds: { [key: string]: string } = {
+      // Major cryptocurrencies
       BTC: "bitcoin",
       ETH: "ethereum",
       BNB: "binancecoin",
+      SOL: "solana",
       ADA: "cardano",
+      AVAX: "avalanche-2",
       DOT: "polkadot",
+      MATIC: "matic-network",
+      LTC: "litecoin",
+
+      // DeFi tokens
       LINK: "chainlink",
       UNI: "uniswap",
       AAVE: "aave",
@@ -755,15 +859,75 @@ export class WeeklyHotProjectsService {
       CRV: "curve-dao-token",
       BAL: "balancer",
       LDO: "lido-dao",
-      OKB: "okb",
-      AERO: "aerodrome-finance",
+      "1INCH": "1inch",
+
+      // Layer 2 & Scaling
+      OP: "optimism",
+      ARB: "arbitrum",
+      STRK: "starknet",
+      IMX: "immutable-x",
+
+      // Popular newer tokens
       ENA: "ethena",
-      WETH: "weth",
-      USDC: "usd-coin",
+      PENGU: "pudgy-penguins",
+      WLD: "worldcoin-wld",
+      PUMP: "pump-fun",
+      HYPE: "hyperliquid",
+      MYX: "myx-finance",
+      DOLOMITE: "dolomite",
+      PENDLE: "pendle",
+      ZRO: "layerzero",
+
+      // Exchange tokens
+      OKB: "okb",
+      FTT: "ftx-token",
+      LEO: "leo-token",
+      BGB: "bitget-token",
+      GT: "gatechain-token",
+
+      // Stablecoins
       USDT: "tether",
-      MATIC: "matic-network",
-      SOL: "solana",
-      AVAX: "avalanche-2",
+      USDC: "usd-coin",
+      DAI: "dai",
+      BUSD: "binance-usd",
+      USDD: "usdd",
+      TUSD: "true-usd",
+      FRAX: "frax",
+
+      // Memecoins
+      DOGE: "dogecoin",
+      SHIB: "shiba-inu",
+      PEPE: "pepe",
+      FLOKI: "floki",
+      BONK: "bonk",
+      WIF: "dogwifcoin",
+      BRETT: "brett",
+      POPCAT: "popcat",
+      MEW: "cat-in-a-dogs-world",
+      BANANA: "banana-gun",
+
+      // Gaming & NFT
+      AXS: "axie-infinity",
+      SAND: "the-sandbox",
+      MANA: "decentraland",
+      ENJ: "enjincoin",
+      GALA: "gala",
+      CHZ: "chiliz",
+      FLOW: "flow",
+
+      // AI & Data
+      FET: "fetch-ai",
+      OCEAN: "ocean-protocol",
+      GRT: "the-graph",
+      RNDR: "render-token",
+      TAO: "bittensor",
+
+      // Privacy
+      XMR: "monero",
+      ZEC: "zcash",
+      DASH: "dash",
+
+      // Other popular tokens
       ALGO: "algorand",
       XTZ: "tezos",
       ATOM: "cosmos",
@@ -772,29 +936,23 @@ export class WeeklyHotProjectsService {
       ICP: "internet-computer",
       VET: "vechain",
       HBAR: "hedera-hashgraph",
-      FLOW: "flow",
       EOS: "eos",
       XLM: "stellar",
       TRX: "tron",
       FIL: "filecoin",
       THETA: "theta-token",
-      XMR: "monero",
       ETC: "ethereum-classic",
       BSV: "bitcoin-sv",
       NEO: "neo",
       WAVES: "waves",
-      DASH: "dash",
-      ZEC: "zcash",
       DCR: "decred",
       OMG: "omisego",
       BAT: "basic-attention-token",
       ZRX: "0x",
       REP: "augur",
-      GNT: "golem",
-      KNC: "kyber-network",
-      LOOM: "loom-network",
-      MANA: "decentraland",
-      ENJ: "enjincoin",
+      GNT: "golem-network-tokens",
+      KNC: "kyber-network-crystal",
+      LOOM: "loom-network-new",
       REN: "republic-protocol",
       LRC: "loopring",
       BNT: "bancor",
@@ -808,7 +966,7 @@ export class WeeklyHotProjectsService {
       RCN: "ripio-credit-network",
       ICN: "iconomi",
       WGR: "wagerr",
-      MLN: "melon",
+      MLN: "enzyme",
       TKN: "tokencard",
       RHOC: "rchain",
       NULS: "nuls",
@@ -844,8 +1002,8 @@ export class WeeklyHotProjectsService {
       MEC: "megacoin",
       DGC: "digitalcoin",
       CNC: "chinacoin",
-      LTC: "litecoin",
-      DOGE: "dogecoin",
+      WETH: "weth",
+      AERO: "aerodrome-finance",
     };
 
     return coinIds[symbol.toUpperCase()] || symbol.toLowerCase();
@@ -898,12 +1056,78 @@ export class WeeklyHotProjectsService {
    */
   private getStaticLogoUrl(symbol: string): string | null {
     const staticLogos: { [key: string]: string } = {
-      BTC: "https://bitcoin.org/img/icons/opengraph.png",
-      ETH: "https://ethereum.org/static/6b935ac0e6194247347855dc3d328e83/81d9f/eth-diamond-black.png",
-      BNB: "https://cryptologos.cc/logos/binance-coin-bnb-logo.png",
-      LINK: "https://cryptologos.cc/logos/chainlink-link-logo.png",
-      UNI: "https://cryptologos.cc/logos/uniswap-uni-logo.png",
-      AAVE: "https://cryptologos.cc/logos/aave-aave-logo.png",
+      // Major cryptocurrencies
+      BTC: "https://coin-images.coingecko.com/coins/images/1/large/bitcoin.png",
+      ETH: "https://coin-images.coingecko.com/coins/images/279/large/ethereum.png",
+      BNB: "https://coin-images.coingecko.com/coins/images/825/large/bnb-icon2_2x.png",
+      SOL: "https://coin-images.coingecko.com/coins/images/4128/large/solana.png",
+      ADA: "https://coin-images.coingecko.com/coins/images/975/large/cardano.png",
+      AVAX: "https://coin-images.coingecko.com/coins/images/12559/large/Avalanche_Circle_RedWhite_Trans.png",
+      DOT: "https://coin-images.coingecko.com/coins/images/12171/large/polkadot.png",
+      MATIC:
+        "https://coin-images.coingecko.com/coins/images/4713/large/matic-token-icon.png",
+
+      // DeFi tokens
+      LINK: "https://coin-images.coingecko.com/coins/images/877/large/chainlink-new-logo.png",
+      UNI: "https://coin-images.coingecko.com/coins/images/12504/large/uniswap-uni.png",
+      AAVE: "https://coin-images.coingecko.com/coins/images/12645/large/AAVE.png",
+      COMP: "https://coin-images.coingecko.com/coins/images/10775/large/COMP.png",
+      MKR: "https://coin-images.coingecko.com/coins/images/1364/large/Mark_Maker.png",
+      SNX: "https://coin-images.coingecko.com/coins/images/3406/large/SNX.png",
+      YFI: "https://coin-images.coingecko.com/coins/images/11849/large/yfi-192x192.png",
+      SUSHI:
+        "https://coin-images.coingecko.com/coins/images/12271/large/512x512_Logo_no_chop.png",
+      CRV: "https://coin-images.coingecko.com/coins/images/12124/large/Curve.png",
+      BAL: "https://coin-images.coingecko.com/coins/images/11683/large/Balancer.png",
+      LDO: "https://coin-images.coingecko.com/coins/images/13573/large/Lido_DAO.png",
+
+      // Layer 2 & Scaling
+      OP: "https://coin-images.coingecko.com/coins/images/25244/large/Optimism.png",
+      ARB: "https://coin-images.coingecko.com/coins/images/16547/large/photo_2023-03-29_21.47.00.jpeg",
+
+      // Popular newer tokens
+      ENA: "https://coin-images.coingecko.com/coins/images/36530/large/ethena.png",
+      PENGU:
+        "https://coin-images.coingecko.com/coins/images/31629/large/pudgy-penguins.png",
+      WLD: "https://coin-images.coingecko.com/coins/images/31069/large/worldcoin.jpeg",
+      PUMP: "https://coin-images.coingecko.com/coins/images/50330/large/pump-fun-logo.png",
+      HYPE: "https://coin-images.coingecko.com/coins/images/31499/large/hype-logo.png",
+
+      // Exchange tokens
+      OKB: "https://coin-images.coingecko.com/coins/images/4463/large/WeChat_Image_20220118095654.png",
+      FTT: "https://coin-images.coingecko.com/coins/images/9026/large/F.png",
+      LEO: "https://coin-images.coingecko.com/coins/images/8418/large/leo-token.png",
+
+      // Stablecoins
+      USDT: "https://coin-images.coingecko.com/coins/images/325/large/Tether.png",
+      USDC: "https://coin-images.coingecko.com/coins/images/6319/large/USD_Coin_icon.png",
+      DAI: "https://coin-images.coingecko.com/coins/images/9956/large/4943.png",
+      BUSD: "https://coin-images.coingecko.com/coins/images/9576/large/BUSD.png",
+
+      // Memecoins
+      DOGE: "https://coin-images.coingecko.com/coins/images/5/large/dogecoin.png",
+      SHIB: "https://coin-images.coingecko.com/coins/images/11939/large/shiba.png",
+      PEPE: "https://coin-images.coingecko.com/coins/images/29850/large/pepe-token.jpeg",
+      FLOKI:
+        "https://coin-images.coingecko.com/coins/images/16746/large/PNG_image.png",
+      BONK: "https://coin-images.coingecko.com/coins/images/28600/large/bonk.jpg",
+      WIF: "https://coin-images.coingecko.com/coins/images/33767/large/dogwifhat.jpg",
+
+      // Gaming & NFT
+      AXS: "https://coin-images.coingecko.com/coins/images/13029/large/axie_infinity_logo.png",
+      SAND: "https://coin-images.coingecko.com/coins/images/12129/large/sandbox_logo.jpg",
+      MANA: "https://coin-images.coingecko.com/coins/images/878/large/decentraland-mana.png",
+      ENJ: "https://coin-images.coingecko.com/coins/images/1102/large/enjin-coin-logo.png",
+
+      // AI & Data
+      FET: "https://coin-images.coingecko.com/coins/images/5681/large/Fetch.jpg",
+      OCEAN:
+        "https://coin-images.coingecko.com/coins/images/3687/large/ocean-protocol-logo.jpg",
+      GRT: "https://coin-images.coingecko.com/coins/images/13397/large/Graph_Token.png",
+
+      // Privacy
+      XMR: "https://coin-images.coingecko.com/coins/images/69/large/monero_logo.png",
+      ZEC: "https://coin-images.coingecko.com/coins/images/486/large/circle-zcash-color.png",
     };
     return staticLogos[symbol.toUpperCase()] || null;
   }
@@ -950,6 +1174,12 @@ export class WeeklyHotProjectsService {
 
       const tweetText = this.generateTweetText(projects);
       const imagePath = await this.generateHotProjectsChart(projects);
+
+      // Log the generated tweet text
+      logger.info("📝 Generated tweet text:");
+      logger.info("─".repeat(60));
+      console.log(tweetText);
+      logger.info("─".repeat(60));
 
       logger.info("✅ Weekly hot projects post generated successfully");
 

@@ -182,6 +182,47 @@ export class StateManager {
   }
 
   /**
+   * Record a weekly hot projects post to prevent duplicates
+   * @param tweetId Tweet ID of the weekly post
+   */
+  public async recordWeeklyHotProjectsPost(tweetId?: string): Promise<void> {
+    const weeklyPostRecord: ProcessedSurge = {
+      tokenSymbol: "WEEKLY_HOT_PROJECTS",
+      timestamp: new Date(),
+      surgePercentage: 0,
+      tweetId,
+      direction: "up",
+      uniqueId: `weekly_hot_projects_${Date.now()}`,
+    };
+
+    this.state.processedSurges.push(weeklyPostRecord);
+    this.cleanupOldSurges();
+
+    await this.saveState();
+    logger.info(
+      `📝 Recorded weekly hot projects post${tweetId ? ` (Tweet ID: ${tweetId})` : ""}`
+    );
+  }
+
+  /**
+   * Check if weekly hot projects were posted today
+   * @returns True if already posted today
+   */
+  public hasWeeklyHotProjectsToday(): boolean {
+    const now = new Date();
+    const todayStart = new Date(now);
+    todayStart.setHours(0, 0, 0, 0);
+
+    const weeklyPost = this.state.processedSurges.find(
+      (surge) =>
+        surge.tokenSymbol === "WEEKLY_HOT_PROJECTS" &&
+        surge.timestamp >= todayStart
+    );
+
+    return !!weeklyPost;
+  }
+
+  /**
    * Check if we can post more tweets (both daily and hourly limits)
    * @returns True if we can post another tweet
    */

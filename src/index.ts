@@ -113,6 +113,41 @@ class CryptoSurgeBot {
           timezone: "UTC",
         }
       );
+
+      // Retry mechanism: Check for missed weekly posts every hour on Sundays (19:00-23:00 UTC)
+      cron.schedule(
+        "0 19-23 * * 0",
+        async () => {
+          logger.info(
+            "🔄 Weekly retry cron checking for missed hot projects post..."
+          );
+          try {
+            // Check if we already posted today
+            const { stateManager } = await import("./services/stateManager");
+
+            // If not posted today and we can post, try the weekly post
+            if (
+              !stateManager.hasWeeklyHotProjectsToday() &&
+              stateManager.canPostTweet()
+            ) {
+              logger.info(
+                "🔄 No weekly post detected today, attempting retry..."
+              );
+              await botOrchestrator.postWeeklyHotProjects();
+            } else {
+              logger.info(
+                "📊 Weekly post already completed or rate limited, skipping retry"
+              );
+            }
+          } catch (error) {
+            logger.error("Weekly hot projects retry failed:", error);
+          }
+        },
+        {
+          scheduled: true,
+          timezone: "UTC",
+        }
+      );
     }
 
     logger.info("✅ Bot started successfully in continuous mode");

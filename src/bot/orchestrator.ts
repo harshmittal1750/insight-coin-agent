@@ -8,6 +8,7 @@ import { stateManager } from "../services/stateManager";
 import { premiumFeatures } from "../services/premiumFeatures";
 // Chart generation removed for faster deployment
 import { featureManager } from "../services/featureManager";
+import { tokenSecurityChecker } from "../services/tokenSecurityChecker";
 import { config } from "../config";
 import {
   logger,
@@ -441,6 +442,48 @@ export class BotOrchestrator {
           break;
         }
 
+        // 🔒 Security Check: Verify token is not a scam before posting
+        logger.info(`🔍 Running security check for ${surge.token.symbol}...`);
+        const tokenInfo = tokenSecurityChecker.extractTokenInfo(surge.token);
+        
+        if (tokenInfo) {
+          const securityResult = await tokenSecurityChecker.checkTokenSecurity(
+            tokenInfo.network,
+            tokenInfo.address
+          );
+
+          // Log the security check results
+          tokenSecurityChecker.logSecurityCheck(surge.token.symbol, securityResult);
+
+          // Skip if token is identified as a scam
+          if (securityResult && !tokenSecurityChecker.isTokenSafe(securityResult)) {
+            logger.warn(
+              `🚨 SCAM DETECTED: Skipping ${surge.token.symbol} - Risk Level: ${securityResult.riskLevel}`
+            );
+            logger.warn(`   Warnings: ${securityResult.warnings.join(", ")}`);
+            
+            // Record as processed to avoid retrying
+            await stateManager.recordProcessedSurge(
+              surge.token.symbol,
+              surge.surgePercentage,
+              undefined,
+              surge.direction
+            );
+            continue; // Skip to next surge
+          }
+
+          // If security check passed, log it
+          if (securityResult) {
+            logger.info(
+              `✅ Security check passed for ${surge.token.symbol} (Risk: ${securityResult.riskLevel})`
+            );
+          }
+        } else {
+          logger.info(
+            `ℹ️ Could not extract token info for ${surge.token.symbol}, proceeding with caution`
+          );
+        }
+
         // AI analysis
         let analysis: AIAnalysis;
         try {
@@ -676,7 +719,46 @@ export class BotOrchestrator {
         }
       }
 
-      // Step 4: Generate content based on tier
+      // Step 4: Security Check (unless in test mode or forced)
+      if (!options.testMode && !options.forcePost) {
+        logger.info(`🔍 Running security check for ${targetSurge.token.symbol}...`);
+        const tokenInfo = tokenSecurityChecker.extractTokenInfo(targetSurge.token);
+        
+        if (tokenInfo) {
+          const securityResult = await tokenSecurityChecker.checkTokenSecurity(
+            tokenInfo.network,
+            tokenInfo.address
+          );
+
+          // Log the security check results
+          tokenSecurityChecker.logSecurityCheck(targetSurge.token.symbol, securityResult);
+
+          // Skip if token is identified as a scam
+          if (securityResult && !tokenSecurityChecker.isTokenSafe(securityResult)) {
+            logger.error(
+              `🚨 SCAM DETECTED: Cannot post ${targetSurge.token.symbol} - Risk Level: ${securityResult.riskLevel}`
+            );
+            logger.error(`   Warnings: ${securityResult.warnings.join(", ")}`);
+            logger.info("   Use --force to override security check");
+            return;
+          }
+
+          // If security check passed, log it
+          if (securityResult) {
+            logger.info(
+              `✅ Security check passed for ${targetSurge.token.symbol} (Risk: ${securityResult.riskLevel})`
+            );
+          }
+        } else {
+          logger.info(
+            `ℹ️ Could not extract token info for ${targetSurge.token.symbol}, proceeding with caution`
+          );
+        }
+      } else if (options.forcePost) {
+        logger.warn("⚠️ Security check bypassed (--force flag used)");
+      }
+
+      // Step 5: Generate content based on tier
       const tier = options.tier || "pro"; // Default to pro tier
 
       if (tier === "basic") {
@@ -1234,6 +1316,33 @@ export class BotOrchestrator {
     try {
       logger.info("🔥 Starting weekly hot projects posting...");
 
+      // Check if already posted today
+      if (stateManager.hasWeeklyHotProjectsToday()) {
+        logger.info("📊 Weekly hot projects already posted today, skipping");
+        return undefined;
+      }
+
+      // Check rate limits before proceeding
+      if (!stateManager.canPostTweet()) {
+        const rateLimitStatus = stateManager.getTwitterRateLimitStatus();
+        logger.warn(
+          `📱 Weekly hot projects skipped due to rate limits: ${rateLimitStatus.current}/${rateLimitStatus.max} daily tweets used. ` +
+            `Resets at ${rateLimitStatus.resetTime.toLocaleTimeString()}`
+        );
+
+        // Schedule retry for next hour if only hourly limit is hit
+        if (
+          rateLimitStatus.current < rateLimitStatus.max &&
+          rateLimitStatus.hourly.current >= rateLimitStatus.hourly.max
+        ) {
+          logger.info(
+            "🔄 Will retry weekly hot projects in next hour when hourly limit resets"
+          );
+        }
+
+        return undefined;
+      }
+
       const { weeklyHotProjectsService } = await import(
         "../services/weeklyHotProjectsService"
       );
@@ -1271,6 +1380,10 @@ export class BotOrchestrator {
       // Post the tweet
       const finalResult = await twitterClient.v2.tweet(tweetOptions);
 
+      // Record the tweet in state management
+      await stateManager.incrementTweetCount();
+      await stateManager.recordWeeklyHotProjectsPost(finalResult.data?.id);
+
       logger.info(
         `✅ Weekly hot projects posted successfully! Tweet ID: ${finalResult.data?.id}`
       );
@@ -1284,6 +1397,20 @@ export class BotOrchestrator {
       return finalResult.data?.id;
     } catch (error) {
       logger.error("Failed to post weekly hot projects:", error);
+
+      // If it's a rate limit error (429), don't throw - just log and return
+      if (
+        error &&
+        typeof error === "object" &&
+        "code" in error &&
+        error.code === 429
+      ) {
+        logger.warn(
+          "🚫 Weekly hot projects hit Twitter rate limit, will retry next week"
+        );
+        return undefined;
+      }
+
       throw error;
     }
   }
