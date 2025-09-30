@@ -17,25 +17,26 @@ Before posting any surge alert, the bot automatically:
 
 ### 2. Supported Networks
 
-The security check works for all EVM-compatible chains **except Solana**:
+The security check works for **all major blockchain networks** including Solana:
 
-| Network | Chain ID | Status |
-|---------|----------|--------|
-| Ethereum | 1 | ✅ Supported |
-| BSC | 56 | ✅ Supported |
-| Polygon | 137 | ✅ Supported |
-| Arbitrum | 42161 | ✅ Supported |
-| Base | 8453 | ✅ Supported |
-| Optimism | 10 | ✅ Supported |
-| Avalanche | 43114 | ✅ Supported |
-| Fantom | 250 | ✅ Supported |
-| **Solana** | N/A | ❌ Not Supported |
+| Network    | Chain ID | API Endpoint   | Status       |
+| ---------- | -------- | -------------- | ------------ |
+| Ethereum   | 1        | EVM Standard   | ✅ Supported |
+| BSC        | 56       | EVM Standard   | ✅ Supported |
+| Polygon    | 137      | EVM Standard   | ✅ Supported |
+| Arbitrum   | 42161    | EVM Standard   | ✅ Supported |
+| Base       | 8453     | EVM Standard   | ✅ Supported |
+| Optimism   | 10       | EVM Standard   | ✅ Supported |
+| Avalanche  | 43114    | EVM Standard   | ✅ Supported |
+| Fantom     | 250      | EVM Standard   | ✅ Supported |
+| **Solana** | solana   | **Solana API** | ✅ Supported |
 
-> **Note:** Solana tokens are not checked by GoPlus API but are still allowed to be posted.
+> **Note:** Solana uses a different API endpoint (`/solana/token_security`) while EVM chains use `/token_security/{chainId}`. Both are fully supported!
 
 ## Security Checks Performed
 
 ### Critical Flags (Automatic Block)
+
 - 🚨 **Honeypot Detection** - Token cannot be sold
 - 🚨 **Cannot Buy** - Trading is disabled
 - 🚨 **Blacklisted** - Token flagged as malicious
@@ -43,6 +44,7 @@ The security check works for all EVM-compatible chains **except Solana**:
 - 🚨 **Creator has other honeypots** - Same creator made previous scams
 
 ### High Risk Flags
+
 - ⚠️ **High Buy Tax** (>10%)
 - ⚠️ **High Sell Tax** (>10%)
 - ⚠️ **Hidden Owner**
@@ -52,6 +54,7 @@ The security check works for all EVM-compatible chains **except Solana**:
 - ⚠️ **Transfer Pausable**
 
 ### Medium Risk Flags
+
 - ⚠️ **High Owner Percentage** (>20% of supply)
 - ⚠️ **High Creator Percentage** (>20% of supply)
 - ⚠️ **Anti-Whale Modifiable**
@@ -66,16 +69,17 @@ The security check works for all EVM-compatible chains **except Solana**:
 
 The bot calculates a risk score based on detected issues:
 
-| Risk Level | Score Range | Action |
-|------------|-------------|--------|
-| **Critical** | ≥100 | 🚨 **Blocked** - Cannot post |
-| **High** | 60-99 | 🚨 **Blocked** - Cannot post |
-| **Medium** | 30-59 | ⚠️ **Allowed** with warnings |
-| **Low** | 0-29 | ✅ **Allowed** - Safe to post |
+| Risk Level   | Score Range | Action                        |
+| ------------ | ----------- | ----------------------------- |
+| **Critical** | ≥100        | 🚨 **Blocked** - Cannot post  |
+| **High**     | 60-99       | 🚨 **Blocked** - Cannot post  |
+| **Medium**   | 30-59       | ⚠️ **Allowed** with warnings  |
+| **Low**      | 0-29        | ✅ **Allowed** - Safe to post |
 
 ## Example Output
 
 ### Safe Token ✅
+
 ```
 🔍 Running security check for PEPE...
 ✅ PEPE: Risk Level = LOW
@@ -84,6 +88,7 @@ The bot calculates a risk score based on detected issues:
 ```
 
 ### Risky Token ⚠️
+
 ```
 🔍 Running security check for TOKEN...
 ⚠️ TOKEN: Risk Level = MEDIUM
@@ -94,6 +99,7 @@ The bot calculates a risk score based on detected issues:
 ```
 
 ### Scam Token 🚨
+
 ```
 🔍 Running security check for SCAM...
 🚨 SCAM: Risk Level = CRITICAL
@@ -115,6 +121,7 @@ npm start
 ```
 
 The bot will:
+
 1. Detect surges
 2. Filter duplicates
 3. **Run security checks** ← NEW!
@@ -144,16 +151,34 @@ npm run start post -- --token=PEPE --testMode
 
 ### GoPlus Labs API
 
+**EVM Chains:**
+
 - **Endpoint:** `https://open-api.gopluslabs.io/api/v1/token_security/{chainId}`
 - **Rate Limits:** Free tier (no authentication required)
 - **Documentation:** [GoPlus API Docs](https://docs.gopluslabs.io/)
 
-### Example API Call
+**Solana:**
+
+- **Endpoint:** `https://api.gopluslabs.io/api/v1/solana/token_security`
+- **Rate Limits:** Free tier (no authentication required)
+- **Documentation:** [GoPlus Solana Docs](https://docs.gopluslabs.io/)
+
+### Example API Calls
+
+**EVM Chain (Base):**
 
 ```typescript
 const response = await axios.get(
   `https://open-api.gopluslabs.io/api/v1/token_security/8453?contract_addresses=0xca416d6d3c2b3a8a2c48419b53dd611420ffa776`
 );
+```
+
+**Solana:**
+
+```bash
+curl --request GET \
+  --url 'https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3' \
+  --header 'accept: */*'
 ```
 
 ### Response Structure
@@ -169,7 +194,7 @@ const response = await axios.get(
       "buy_tax": "0",
       "sell_tax": "0",
       "holder_count": "5714",
-      "is_open_source": "1",
+      "is_open_source": "1"
       // ... more security data
     }
   }
@@ -199,7 +224,6 @@ const isSafe = tokenSecurityChecker.isTokenSafe(result);
 
 1. **orchestrator.ts** - `processValidSurges()` method
    - Checks tokens before AI analysis and posting
-   
 2. **orchestrator.ts** - `manualPost()` method
    - Checks tokens before manual posting
    - Can be bypassed with `--force` flag
@@ -232,15 +256,16 @@ if (riskScore >= 30) {
 2. ✅ **Maintains Credibility** - Bot reputation stays intact
 3. ✅ **Automatic Protection** - No manual intervention needed
 4. ✅ **Detailed Logging** - All checks are logged for review
-5. ✅ **Multi-chain Support** - Works across all major EVM chains
+5. ✅ **Multi-chain Support** - Works across all major chains including Solana
 6. ✅ **Free to Use** - No API key required for GoPlus
+7. ✅ **Comprehensive Coverage** - EVM + Solana = full ecosystem protection
 
 ## Limitations
 
-1. ❌ **No Solana Support** - GoPlus API doesn't support Solana tokens
-2. ⚠️ **API Dependency** - If GoPlus API is down, checks are skipped
-3. ⚠️ **New Tokens** - Very new tokens might not have security data yet
-4. ⚠️ **False Negatives** - Some scams might not be detected immediately
+1. ⚠️ **API Dependency** - If GoPlus API is down, checks are skipped
+2. ⚠️ **New Tokens** - Very new tokens might not have security data yet
+3. ⚠️ **False Negatives** - Some scams might not be detected immediately
+4. ⚠️ **Rate Limits** - Free tier has reasonable limits (30-50 requests/minute)
 
 ## Monitoring
 
@@ -260,18 +285,23 @@ grep "SCAM DETECTED" logs/app.log
 ## FAQ
 
 ### Q: What happens if the security API is down?
+
 **A:** The bot will log a warning and proceed without the security check. Solana tokens already work this way.
 
 ### Q: Can I manually override a blocked token?
+
 **A:** Yes, use the `--force` flag: `npm run start post -- --token=SYMBOL --force`
 
 ### Q: Does this slow down the bot?
+
 **A:** Minimal impact (~1-2 seconds per token). The API is fast and checks run in parallel when possible.
 
 ### Q: What about Solana tokens?
-**A:** Solana tokens are not checked but are still allowed to be posted. Consider this when following Solana surge alerts.
+
+**A:** Solana tokens ARE now fully supported! They use a different API endpoint (`/solana/token_security`) but receive the same comprehensive security checks as EVM tokens.
 
 ### Q: Can I batch check multiple tokens?
+
 **A:** Yes! The service supports batch checking up to 50 tokens per request:
 
 ```typescript
@@ -286,12 +316,13 @@ const results = await tokenSecurityChecker.checkMultipleTokens(tokens);
 
 Potential improvements:
 
-- [ ] Add Solana-specific security checks (via different API)
+- [x] ~~Add Solana-specific security checks~~ ✅ **COMPLETED!**
 - [ ] Cache security results for frequently checked tokens
 - [ ] Weekly security report of all posted tokens
 - [ ] User-configurable risk tolerance
 - [ ] Whitelist of known safe tokens
 - [ ] Discord/Telegram alerts for blocked scams
+- [ ] Integration with additional security APIs (Honeypot.is, RugDoc, etc.)
 
 ## References
 

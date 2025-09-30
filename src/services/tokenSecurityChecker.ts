@@ -104,7 +104,9 @@ export interface SecurityCheckResult {
 
 export class TokenSecurityChecker {
   private readonly baseURL = "https://open-api.gopluslabs.io/api/v1";
+  private readonly solanaBaseURL = "https://api.gopluslabs.io/api/v1";
   private readonly client: AxiosInstance;
+  private readonly solanaClient: AxiosInstance;
   private readonly chainIdMap: Map<string, string>;
 
   constructor() {
@@ -112,11 +114,20 @@ export class TokenSecurityChecker {
       baseURL: this.baseURL,
       timeout: 15000,
       headers: {
-        Accept: "application/json",
+        Accept: "*/*",
       },
     });
 
-    // Map network names to chain IDs
+    // Separate client for Solana (different base URL)
+    this.solanaClient = axios.create({
+      baseURL: this.solanaBaseURL,
+      timeout: 15000,
+      headers: {
+        Accept: "*/*",
+      },
+    });
+
+    // Map network names to chain IDs (Solana uses special endpoint)
     this.chainIdMap = new Map([
       ["eth", "1"],
       ["ethereum", "1"],
@@ -138,15 +149,29 @@ export class TokenSecurityChecker {
       ["harmony", "1666600000"],
       ["heco", "128"],
       ["okex", "66"],
+      ["solana", "solana"], // Special case - uses different endpoint
+      ["sol", "solana"],
       // Add more as needed
     ]);
 
-    // Response interceptor for error handling
+    // Response interceptor for error handling (EVM chains)
     this.client.interceptors.response.use(
       (response) => response,
       (error) => {
         logger.error(
-          "GoPlus API error:",
+          "GoPlus API error (EVM):",
+          error.response?.data || error.message
+        );
+        throw error;
+      }
+    );
+
+    // Response interceptor for error handling (Solana)
+    this.solanaClient.interceptors.response.use(
+      (response) => response,
+      (error) => {
+        logger.error(
+          "GoPlus API error (Solana):",
           error.response?.data || error.message
         );
         throw error;
@@ -164,31 +189,39 @@ export class TokenSecurityChecker {
     try {
       const chainId = this.getChainId(network);
       if (!chainId) {
-        logger.warn(
-          `⚠️ Network ${network} not supported for security checks (or is Solana)`
-        );
+        logger.warn(`⚠️ Network ${network} not supported for security checks`);
         return null;
       }
 
       logger.info(
-        `🔍 Checking security for ${contractAddress} on chain ${chainId}...`
+        `🔍 Checking security for ${contractAddress} on ${network}...`
       );
 
-      const response = await this.client.get<TokenSecurityResponse>(
-        `/token_security/${chainId}?contract_addresses=${contractAddress}`
-      );
+      let response: any;
+
+      // Solana uses a different API endpoint
+      if (chainId === "solana") {
+        response = await this.solanaClient.get<TokenSecurityResponse>(
+          `/solana/token_security?contract_addresses=${contractAddress}`
+        );
+      } else {
+        // EVM chains use the standard endpoint
+        response = await this.client.get<TokenSecurityResponse>(
+          `/token_security/${chainId}?contract_addresses=${contractAddress}`
+        );
+      }
 
       if (response.data.code !== 1) {
-        logger.error(
-          `GoPlus API returned error: ${response.data.message}`
-        );
+        logger.error(`GoPlus API returned error: ${response.data.message}`);
         return null;
       }
 
-      const securityData = response.data.result[contractAddress.toLowerCase()];
+      const securityData =
+        response.data.result[contractAddress.toLowerCase()] ||
+        response.data.result[contractAddress];
       if (!securityData) {
         logger.warn(
-          `No security data found for ${contractAddress} on chain ${chainId}`
+          `No security data found for ${contractAddress} on ${network}`
         );
         return null;
       }
@@ -241,16 +274,28 @@ export class TokenSecurityChecker {
         for (const chunk of chunks) {
           const addressesParam = chunk.join(",");
           logger.info(
-            `🔍 Checking ${chunk.length} tokens on chain ${chainId}...`
+            `🔍 Checking ${chunk.length} tokens on ${chainId === "solana" ? "Solana" : `chain ${chainId}`}...`
           );
 
-          const response = await this.client.get<TokenSecurityResponse>(
-            `/token_security/${chainId}?contract_addresses=${addressesParam}`
-          );
+          let response: any;
+
+          // Solana uses a different API endpoint
+          if (chainId === "solana") {
+            response = await this.solanaClient.get<TokenSecurityResponse>(
+              `/solana/token_security?contract_addresses=${addressesParam}`
+            );
+          } else {
+            // EVM chains use the standard endpoint
+            response = await this.client.get<TokenSecurityResponse>(
+              `/token_security/${chainId}?contract_addresses=${addressesParam}`
+            );
+          }
 
           if (response.data.code === 1) {
             for (const address of chunk) {
-              const securityData = response.data.result[address];
+              const securityData =
+                response.data.result[address] ||
+                response.data.result[address.toLowerCase()];
               const originalKey = tokenKeyMap.get(`${chainId}:${address}`);
 
               if (securityData && originalKey) {
@@ -270,7 +315,10 @@ export class TokenSecurityChecker {
           }
         }
       } catch (error) {
-        logger.error(`Failed to check tokens on chain ${chainId}:`, error);
+        logger.error(
+          `Failed to check tokens on ${chainId === "solana" ? "Solana" : `chain ${chainId}`}:`,
+          error
+        );
         // Mark all tokens in this chain as null
         for (const address of addresses) {
           const originalKey = tokenKeyMap.get(`${chainId}:${address}`);
@@ -417,9 +465,8 @@ export class TokenSecurityChecker {
       }
 
       // Check LP holder concentration
-      const topLpHolderPercent = parseFloat(
-        data.lp_holders[0]?.percent || "0"
-      ) * 100;
+      const topLpHolderPercent =
+        parseFloat(data.lp_holders[0]?.percent || "0") * 100;
       if (topLpHolderPercent > 80) {
         warnings.push(
           `⚠️ ${topLpHolderPercent.toFixed(1)}% LP held by single address`
@@ -431,9 +478,7 @@ export class TokenSecurityChecker {
     // Honeypot with same creator
     const honeypotCount = parseInt(data.honeypot_with_same_creator || "0");
     if (honeypotCount > 0) {
-      warnings.push(
-        `🚨 Creator has ${honeypotCount} other honeypot(s)!`
-      );
+      warnings.push(`🚨 Creator has ${honeypotCount} other honeypot(s)!`);
       riskScore += 80;
     }
 
@@ -461,14 +506,9 @@ export class TokenSecurityChecker {
         honeypot: isHoneypot ? 100 : 0,
         buyTax: Math.min(buyTax * 5, 100), // Normalize to 0-100
         sellTax: Math.min(sellTax * 5, 100), // Normalize to 0-100
-        ownershipRisk: Math.min(
-          (ownerPercent + creatorPercent) * 2,
-          100
-        ),
-        liquidityRisk: lpTotalSupply === 0 ? 100 : Math.min(
-          (1 - lpTotalSupply) * 100,
-          100
-        ),
+        ownershipRisk: Math.min((ownerPercent + creatorPercent) * 2, 100),
+        liquidityRisk:
+          lpTotalSupply === 0 ? 100 : Math.min((1 - lpTotalSupply) * 100, 100),
       },
       details: data,
     };
@@ -541,12 +581,20 @@ export class TokenSecurityChecker {
     result: SecurityCheckResult | null
   ): void {
     if (!result) {
-      logger.info(`🔍 ${tokenSymbol}: Security check skipped (unsupported chain)`);
+      logger.info(
+        `🔍 ${tokenSymbol}: Security check skipped (unsupported chain)`
+      );
       return;
     }
 
-    const emoji = result.isScam ? "🚨" : result.riskLevel === "medium" ? "⚠️" : "✅";
-    logger.info(`${emoji} ${tokenSymbol}: Risk Level = ${result.riskLevel.toUpperCase()}`);
+    const emoji = result.isScam
+      ? "🚨"
+      : result.riskLevel === "medium"
+        ? "⚠️"
+        : "✅";
+    logger.info(
+      `${emoji} ${tokenSymbol}: Risk Level = ${result.riskLevel.toUpperCase()}`
+    );
 
     if (result.warnings.length > 0) {
       result.warnings.forEach((warning) => {
