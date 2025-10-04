@@ -3,10 +3,6 @@ import { surgeDetector } from "../services/surgeDetector";
 import { aiAnalyzer } from "../services/aiAnalyzer";
 import { twitterBot } from "../services/twitterBot";
 import { stateManager } from "../services/stateManager";
-// Thread functionality removed as not currently needed
-// import { threadPublisher } from "../services/threadPublisher";
-import { premiumFeatures } from "../services/premiumFeatures";
-// Chart generation removed for faster deployment
 import { featureManager } from "../services/featureManager";
 import { tokenSecurityChecker } from "../services/tokenSecurityChecker";
 import { config } from "../config";
@@ -216,8 +212,6 @@ export class BotOrchestrator {
           }`
         );
       });
-
-      // Chart generation removed for faster deployment
 
       return result.tokens;
     } catch (error) {
@@ -445,7 +439,7 @@ export class BotOrchestrator {
         // 🔒 Security Check: Verify token is not a scam before posting
         logger.info(`🔍 Running security check for ${surge.token.symbol}...`);
         const tokenInfo = tokenSecurityChecker.extractTokenInfo(surge.token);
-        
+
         if (tokenInfo) {
           const securityResult = await tokenSecurityChecker.checkTokenSecurity(
             tokenInfo.network,
@@ -453,15 +447,21 @@ export class BotOrchestrator {
           );
 
           // Log the security check results
-          tokenSecurityChecker.logSecurityCheck(surge.token.symbol, securityResult);
+          tokenSecurityChecker.logSecurityCheck(
+            surge.token.symbol,
+            securityResult
+          );
 
           // Skip if token is identified as a scam
-          if (securityResult && !tokenSecurityChecker.isTokenSafe(securityResult)) {
+          if (
+            securityResult &&
+            !tokenSecurityChecker.isTokenSafe(securityResult)
+          ) {
             logger.warn(
               `🚨 SCAM DETECTED: Skipping ${surge.token.symbol} - Risk Level: ${securityResult.riskLevel}`
             );
             logger.warn(`   Warnings: ${securityResult.warnings.join(", ")}`);
-            
+
             // Record as processed to avoid retrying
             await stateManager.recordProcessedSurge(
               surge.token.symbol,
@@ -495,11 +495,7 @@ export class BotOrchestrator {
           analysis = aiAnalyzer.generateFallbackAnalysis(surge);
         }
 
-        // Chart generation removed for faster deployment - tweets will be text-only
-        let chartResult = null;
-        // Chart generation disabled - proceeding without charts for faster deployment
-
-        // Post tweet (with chart if available)
+        // Post tweet
         try {
           const enhancedToken = this.tryGetEnhancedTokenData(surge.token);
           const tweetId = await twitterBot.postSurgeTweet(
@@ -721,9 +717,13 @@ export class BotOrchestrator {
 
       // Step 4: Security Check (unless in test mode or forced)
       if (!options.testMode && !options.forcePost) {
-        logger.info(`🔍 Running security check for ${targetSurge.token.symbol}...`);
-        const tokenInfo = tokenSecurityChecker.extractTokenInfo(targetSurge.token);
-        
+        logger.info(
+          `🔍 Running security check for ${targetSurge.token.symbol}...`
+        );
+        const tokenInfo = tokenSecurityChecker.extractTokenInfo(
+          targetSurge.token
+        );
+
         if (tokenInfo) {
           const securityResult = await tokenSecurityChecker.checkTokenSecurity(
             tokenInfo.network,
@@ -731,10 +731,16 @@ export class BotOrchestrator {
           );
 
           // Log the security check results
-          tokenSecurityChecker.logSecurityCheck(targetSurge.token.symbol, securityResult);
+          tokenSecurityChecker.logSecurityCheck(
+            targetSurge.token.symbol,
+            securityResult
+          );
 
           // Skip if token is identified as a scam
-          if (securityResult && !tokenSecurityChecker.isTokenSafe(securityResult)) {
+          if (
+            securityResult &&
+            !tokenSecurityChecker.isTokenSafe(securityResult)
+          ) {
             logger.error(
               `🚨 SCAM DETECTED: Cannot post ${targetSurge.token.symbol} - Risk Level: ${securityResult.riskLevel}`
             );
@@ -820,13 +826,6 @@ export class BotOrchestrator {
           logger.info(
             `✅ Posted enhanced ${tier.toUpperCase()} tweet for ${targetSurge.token.symbol}`
           );
-
-          // Premium teasers can still be posted as separate tweets if needed
-          if (tier !== "alpha" && Math.random() < 0.3) {
-            // 30% chance for variety
-            const teasers = premiumFeatures.generatePremiumTeasers(targetSurge);
-            logger.info(`💎 Premium teasers available: ${teasers.length}`);
-          }
         }
       }
 
@@ -858,9 +857,8 @@ export class BotOrchestrator {
   }
 
   /**
-   * Test mode - log what thread would be posted
+   * Test mode - log what thread would be posted (currently disabled)
    */
-  // Thread functionality disabled - using single tweets only
   private logTestThread(
     surge: SurgeDetection,
     analysis: any,

@@ -475,7 +475,6 @@ class CryptoSurgeBot {
       const { enhancedPriceFetcher } = await import(
         "./services/enhancedPriceFetcher"
       );
-      // Chart generation removed for faster deployment
       const { geckoTerminalAPI } = await import("./services/geckoTerminalApi");
 
       // Get some enhanced token data for testing
@@ -520,20 +519,7 @@ class CryptoSurgeBot {
           console.log(
             `   💎 MCap: $${(token.market_cap / 1000000).toFixed(2)}M`
           );
-
-          try {
-            // Test chart generation
-            // Chart generation removed for faster deployment
-            console.log(
-              "   📊 Chart generation disabled for faster deployment"
-            );
-          } catch (error) {
-            console.log(
-              `   ❌ Chart generation error: ${
-                error instanceof Error ? error.message : "Unknown error"
-              }`
-            );
-          }
+          console.log("   📊 Chart generation disabled");
         } else {
           console.log(
             `   ⚠️  No network/pool data found in token ID: ${
