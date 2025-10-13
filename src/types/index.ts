@@ -199,6 +199,9 @@ export interface Config {
     apiUrl: string;
     apiKey: string | undefined;
   };
+  etherscan: {
+    apiKey: string | undefined;
+  };
   openai: {
     apiKey: string;
     model: string;

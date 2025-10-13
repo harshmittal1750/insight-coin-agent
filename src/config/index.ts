@@ -31,6 +31,9 @@ export class ConfigManager {
           process.env.CRYPTO_API_URL || "https://api.coingecko.com/api/v3",
         apiKey: process.env.CRYPTO_API_KEY,
       },
+      etherscan: {
+        apiKey: process.env.ETHERSCAN_API_KEY,
+      },
       openai: {
         apiKey: process.env.OPENAI_API_KEY || "",
         model: process.env.OPENAI_MODEL || "gpt-4o-mini",

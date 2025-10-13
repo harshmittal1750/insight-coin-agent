@@ -80,8 +80,24 @@ export class SurgeDetector {
     timeframe: "10min" | "30min" | "1hour",
     priceChange: number
   ): SurgeDetection | null {
-    const positiveThreshold = this.positiveThresholds[timeframe];
-    const negativeThreshold = this.negativeThresholds[timeframe];
+    // Check if this is a CoinGecko token (established tokens without underscores in ID)
+    const isCoinGeckoToken = !token.id.includes("_");
+
+    // Use different thresholds for CoinGecko vs DEX tokens
+    let positiveThreshold: number;
+    let negativeThreshold: number;
+
+    if (isCoinGeckoToken) {
+      // Lower thresholds for established CoinGecko tokens
+      positiveThreshold =
+        timeframe === "1hour" ? 5 : timeframe === "30min" ? 3 : 2;
+      negativeThreshold =
+        timeframe === "1hour" ? -5 : timeframe === "30min" ? -3 : -2;
+    } else {
+      // Higher thresholds for DEX tokens (original values)
+      positiveThreshold = this.positiveThresholds[timeframe];
+      negativeThreshold = this.negativeThresholds[timeframe];
+    }
 
     let direction: "up" | "down" | null = null;
     let threshold = 0;

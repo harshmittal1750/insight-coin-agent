@@ -5,6 +5,10 @@ import { twitterBot } from "../services/twitterBot";
 import { stateManager } from "../services/stateManager";
 import { featureManager } from "../services/featureManager";
 import { tokenSecurityChecker } from "../services/tokenSecurityChecker";
+import {
+  contractVerifier,
+  ContractVerifier,
+} from "../services/contractVerifier";
 import { config } from "../config";
 import {
   logger,
@@ -160,8 +164,18 @@ export class BotOrchestrator {
         `✅ ${validSurges.length} valid surges after filtering (${prioritizedSurges.length - validSurges.length} filtered out)`
       );
 
-      if (validSurges.length === 0) {
-        logger.info("❌ No valid surges to process after filtering");
+      // Step 4.5: Contract verification for EVM tokens
+      const contractVerifiedSurges =
+        await this.filterByContractVerification(validSurges);
+
+      logger.info(
+        `🔒 ${contractVerifiedSurges.length} surges passed contract verification (${validSurges.length - contractVerifiedSurges.length} filtered out)`
+      );
+
+      if (contractVerifiedSurges.length === 0) {
+        logger.info(
+          "❌ No valid surges to process after contract verification"
+        );
 
         // Smart fallback: try to find any significant movement that hasn't been posted recently
         const fallbackSurge = await this.findFallbackSurge(prioritizedSurges);
@@ -177,7 +191,7 @@ export class BotOrchestrator {
       }
 
       // Step 5: Analyze and tweet valid surges (only 1 per cycle for hourly limit)
-      tweetsPosted = await this.processValidSurges(validSurges, 1); // Limit to 1 tweet per cycle
+      tweetsPosted = await this.processValidSurges(contractVerifiedSurges, 1); // Limit to 1 tweet per cycle
     } catch (error) {
       logger.error("Error in detection cycle:", error);
     } finally {
@@ -402,6 +416,106 @@ export class BotOrchestrator {
     }
 
     return validSurges;
+  }
+
+  /**
+   * Filter surges by contract verification (only for EVM chains)
+   */
+  private async filterByContractVerification(
+    surges: SurgeDetection[]
+  ): Promise<SurgeDetection[]> {
+    const verifiedSurges: SurgeDetection[] = [];
+
+    for (const surge of surges) {
+      try {
+        // Check if this is a CoinGecko token (established tokens without underscores in ID)
+        const isCoinGeckoToken = !surge.token.id.includes("_");
+        
+        if (isCoinGeckoToken) {
+          logger.info(
+            `✅ Including CoinGecko token ${surge.token.symbol} (${surge.token.id}) - established token, no verification needed`
+          );
+          verifiedSurges.push(surge);
+          continue;
+        }
+
+        // Extract enhanced token info to get network and contract address for DEX tokens
+        const enhancedInfo = this.tryGetEnhancedTokenData(surge.token);
+
+        // Skip verification for tokens without proper contract addresses
+        if (!enhancedInfo?.network || !enhancedInfo?.address) {
+          logger.info(
+            `⏭️ Skipping DEX token ${surge.token.symbol} - no network/address info`
+          );
+          continue; // Skip DEX tokens without proper contract info
+        }
+
+        // Check if the network supports contract verification
+        if (!ContractVerifier.isSupportedChain(enhancedInfo.network)) {
+          logger.info(
+            `⏭️ Skipping DEX token ${surge.token.symbol} - unsupported network: ${enhancedInfo.network}`
+          );
+          continue; // Skip DEX tokens from unsupported networks for safety
+        }
+
+        // Get chain ID for the network
+        const chainId = ContractVerifier.getChainIdFromNetwork(
+          enhancedInfo.network
+        );
+        if (!chainId) {
+          logger.warn(
+            `❌ Could not determine chain ID for DEX token ${surge.token.symbol} on network: ${enhancedInfo.network}`
+          );
+          continue; // Skip DEX tokens with unknown chain IDs
+        }
+
+        logger.info(
+          `🔍 Verifying DEX contract for ${surge.token.symbol} on ${enhancedInfo.network} (${enhancedInfo.address})`
+        );
+
+        // Verify the contract
+        const verificationResult = await contractVerifier.verifyContract(
+          enhancedInfo.address,
+          chainId
+        );
+
+        // Filter based on verification results
+        if (verificationResult.verificationStatus === "error") {
+          logger.warn(
+            `❌ Contract verification failed for DEX token ${surge.token.symbol} - skipping`
+          );
+          continue;
+        }
+
+        if (!verificationResult.isVerified) {
+          logger.info(
+            `❌ DEX contract not verified for ${surge.token.symbol} - filtering out`
+          );
+          continue;
+        }
+
+        if (verificationResult.isProxy) {
+          logger.info(
+            `🔄 DEX contract is a proxy for ${surge.token.symbol} - filtering out`
+          );
+          continue;
+        }
+
+        logger.info(
+          `✅ DEX contract verified for ${surge.token.symbol} - including in surges`
+        );
+        verifiedSurges.push(surge);
+      } catch (error) {
+        logger.error(
+          `Error verifying contract for ${surge.token.symbol}:`,
+          error
+        );
+        // On error, skip the token to be safe
+        continue;
+      }
+    }
+
+    return verifiedSurges;
   }
 
   /**
