@@ -37,8 +37,8 @@ export class BotOrchestrator {
       // Auto-cleanup old state on startup to prevent stale duplicates
       await this.performStartupCleanup();
 
-      // Test API connections
-      await this.testConnections();
+      // Test API connections (temporarily disabled due to Twitter rate limits)
+      // await this.testConnections();
 
       logger.info("Bot initialization completed successfully");
     } catch (error) {
@@ -430,7 +430,7 @@ export class BotOrchestrator {
       try {
         // Check if this is a CoinGecko token (established tokens without underscores in ID)
         const isCoinGeckoToken = !surge.token.id.includes("_");
-        
+
         if (isCoinGeckoToken) {
           logger.info(
             `✅ Including CoinGecko token ${surge.token.symbol} (${surge.token.id}) - established token, no verification needed`

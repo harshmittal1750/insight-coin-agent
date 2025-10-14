@@ -354,14 +354,82 @@ export class TwitterBot {
    */
   public async testConnection(): Promise<boolean> {
     try {
+      // Check if we have a cached successful connection test (valid for 5 minutes)
+      const cached = await this.getConnectionTestCache();
+      if (cached && Date.now() - cached.timestamp < 5 * 60 * 1000) {
+        logger.info(
+          `Twitter API connection verified (cached): ${cached.username}`
+        );
+        return true;
+      }
+
       const user = await this.twitterClient.v2.me();
       logger.info(
         `Twitter API connection successful. Authenticated as: ${user.data?.username}`
       );
+
+      // Cache the successful result
+      await this.setConnectionTestCache({
+        username: user.data?.username || "unknown",
+        timestamp: Date.now(),
+      });
+
       return true;
     } catch (error) {
+      // If it's a rate limit error (429), check if we have a recent successful cache
+      if (
+        error &&
+        typeof error === "object" &&
+        "code" in error &&
+        error.code === 429
+      ) {
+        const cached = await this.getConnectionTestCache();
+        if (cached && Date.now() - cached.timestamp < 30 * 60 * 1000) {
+          // 30 minutes for rate limit
+          logger.warn(
+            `Twitter API rate limited, but using recent cached connection: ${cached.username}`
+          );
+          return true;
+        }
+        logger.error(
+          "Twitter API rate limited and no recent cached connection available"
+        );
+      }
+
       logAPIError("Twitter Connection Test", error as Error);
       return false;
+    }
+  }
+
+  private readonly connectionCacheFile =
+    "./state/twitter-connection-cache.json";
+
+  private async getConnectionTestCache(): Promise<{
+    username: string;
+    timestamp: number;
+  } | null> {
+    try {
+      const fs = await import("fs/promises");
+      const data = await fs.readFile(this.connectionCacheFile, "utf-8");
+      return JSON.parse(data);
+    } catch (error) {
+      // File doesn't exist or is invalid, return null
+      return null;
+    }
+  }
+
+  private async setConnectionTestCache(value: {
+    username: string;
+    timestamp: number;
+  }): Promise<void> {
+    try {
+      const fs = await import("fs/promises");
+      await fs.writeFile(
+        this.connectionCacheFile,
+        JSON.stringify(value, null, 2)
+      );
+    } catch (error) {
+      logger.warn("Failed to cache Twitter connection test result:", error);
     }
   }
 
