@@ -9,6 +9,7 @@ import {
   contractVerifier,
   ContractVerifier,
 } from "../services/contractVerifier";
+import { statCardGenerator } from "../services/statCardGenerator";
 import { config } from "../config";
 import {
   logger,
@@ -18,11 +19,18 @@ import {
   logDuplicateSkipped,
   logAPIError,
 } from "../utils/logger";
-import { SurgeDetection, AIAnalysis, FeatureType, PriceData } from "../types";
+import {
+  SurgeDetection,
+  AIAnalysis,
+  FeatureType,
+  PriceData,
+  TweetPreview,
+} from "../types";
 
 export class BotOrchestrator {
   private isRunning: boolean = false;
   private cronInterval: NodeJS.Timeout | null = null;
+  private previewMode: boolean = false; // Enable preview mode for manual posts
 
   /**
    * Initialize the bot and all its services
@@ -609,13 +617,33 @@ export class BotOrchestrator {
           analysis = aiAnalyzer.generateFallbackAnalysis(surge);
         }
 
-        // Post tweet
+        // Generate stat card image
+        let statCardPath: string | undefined;
+        try {
+          logger.info(`🎨 Generating stat card for ${surge.token.symbol}...`);
+          const statCardResult = await statCardGenerator.generateStatCard({
+            surge,
+            analysis,
+            botName: "Chain Alpha AI",
+            botHandle: "@ChainAlphaAI",
+          });
+          statCardPath = statCardResult.imagePath;
+          logger.info(`✅ Stat card generated: ${statCardPath}`);
+        } catch (error) {
+          logger.warn(
+            `Failed to generate stat card for ${surge.token.symbol}, posting without image:`,
+            error
+          );
+          statCardPath = undefined;
+        }
+
+        // Post tweet with stat card
         try {
           const enhancedToken = this.tryGetEnhancedTokenData(surge.token);
           const tweetId = await twitterBot.postSurgeTweet(
             surge,
             analysis,
-            undefined, // No chart images
+            statCardPath, // Include stat card image
             enhancedToken
           );
 
@@ -1532,6 +1560,308 @@ export class BotOrchestrator {
    */
   private async delay(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  /**
+   * Generate a preview of what will be posted (with stat card)
+   */
+  public async generatePreview(
+    surge: SurgeDetection,
+    analysis: AIAnalysis
+  ): Promise<TweetPreview> {
+    try {
+      logger.info(`🎨 Generating preview for ${surge.token.symbol}...`);
+
+      // Generate stat card
+      const statCardResult = await statCardGenerator.generateStatCard({
+        surge,
+        analysis,
+        botName: "Chain Alpha AI",
+        botHandle: "@ChainAlphaAI",
+      });
+
+      // Generate tweet content (using the same logic as twitterBot)
+      const { twitterBot } = await import("../services/twitterBot");
+      const tweetData = await (
+        twitterBot as any
+      ).generateHighQualityTweetContent(surge, analysis);
+
+      const preview: TweetPreview = {
+        content: tweetData.content,
+        surge,
+        analysis,
+        statCardPath: statCardResult.imagePath,
+        characterCount: tweetData.characterCount,
+        timestamp: new Date(),
+      };
+
+      return preview;
+    } catch (error) {
+      logger.error("Failed to generate preview:", error);
+      throw error;
+    }
+  }
+
+  /**
+   * Display preview to console for user review
+   */
+  public displayPreview(preview: TweetPreview): void {
+    const { surge, analysis, content, statCardPath, characterCount } = preview;
+
+    console.log("\n" + "═".repeat(80));
+    console.log("🎯 TWEET PREVIEW");
+    console.log("═".repeat(80));
+    console.log();
+
+    // Display token info
+    console.log(`📊 Token: ${surge.token.name} (${surge.token.symbol})`);
+    console.log(`💰 Price: $${surge.token.current_price.toLocaleString()}`);
+    console.log(
+      `📈 Change: ${surge.direction === "up" ? "+" : ""}${surge.surgePercentage.toFixed(2)}% in ${surge.timeframe}`
+    );
+    console.log(
+      `💎 Market Cap: $${(surge.token.market_cap / 1e6).toFixed(2)}M`
+    );
+    console.log();
+
+    // Display tweet content
+    console.log("─".repeat(80));
+    console.log("📝 TWEET CONTENT:");
+    console.log("─".repeat(80));
+    console.log(content);
+    console.log();
+    console.log(`📊 Character count: ${characterCount}/280`);
+    console.log();
+
+    // Display stat card info
+    if (statCardPath) {
+      console.log("─".repeat(80));
+      console.log("🎨 STAT CARD:");
+      console.log("─".repeat(80));
+      console.log(`📷 Image: ${statCardPath}`);
+      console.log(`📏 Size: 1200x675 (16:9 - Optimized for Twitter)`);
+      console.log();
+      console.log("💡 Tip: Open the image file to see the stat card design");
+      console.log();
+    }
+
+    // Display analysis
+    console.log("─".repeat(80));
+    console.log("🤖 AI ANALYSIS:");
+    console.log("─".repeat(80));
+    console.log(`📋 Summary: ${analysis.summary}`);
+    console.log(`💭 Sentiment: ${analysis.sentiment}`);
+    console.log(`⚠️  Risk Level: ${analysis.riskLevel}`);
+    if (analysis.keyTakeaways && analysis.keyTakeaways.length > 0) {
+      console.log(`🔑 Key Takeaways:`);
+      analysis.keyTakeaways.forEach((takeaway, i) => {
+        console.log(`   ${i + 1}. ${takeaway}`);
+      });
+    }
+    console.log();
+
+    console.log("═".repeat(80));
+    console.log();
+  }
+
+  /**
+   * Manual post with preview and confirmation
+   */
+  public async manualPostWithPreview(
+    options: {
+      tier?: "basic" | "pro" | "vip" | "alpha";
+      token?: string;
+      forcePost?: boolean;
+      autoApprove?: boolean; // Skip confirmation if true
+    } = {}
+  ): Promise<void> {
+    const startTime = Date.now();
+
+    try {
+      logger.info("🎯 Manual posting with preview initiated");
+
+      // Ensure state manager is initialized
+      if (!this.isRunning) {
+        await stateManager.initialize();
+      }
+
+      // Step 1: Get current price data
+      const priceData = await this.fetchPriceData();
+      if (priceData.length === 0) {
+        logger.warn("No price data available for manual posting");
+        return;
+      }
+
+      // Step 2: Find surge (using existing logic from manualPost)
+      let targetSurge: SurgeDetection | null = null;
+
+      if (options.token) {
+        const tokenData = priceData.find(
+          (p) =>
+            p.symbol.toLowerCase() === options.token!.toLowerCase() ||
+            p.id.toLowerCase() === options.token!.toLowerCase()
+        );
+
+        if (tokenData) {
+          targetSurge = {
+            token: tokenData,
+            surgePercentage: Math.abs(tokenData.price_change_1h) || 2.5,
+            direction: tokenData.price_change_1h >= 0 ? "up" : "down",
+            timeframe: "1hour",
+            volumeIncrease: 1.5,
+            timestamp: new Date(),
+            significance: "medium",
+          };
+          logger.info(`📌 Targeting specific token: ${tokenData.symbol}`);
+        } else {
+          logger.error(
+            `❌ Token ${options.token} not found in current price data`
+          );
+          return;
+        }
+      } else {
+        const rawSurges = surgeDetector.detectSurges(priceData);
+        if (rawSurges.length > 0) {
+          const prioritizedSurges = surgeDetector.prioritizeSurges(rawSurges);
+          targetSurge = prioritizedSurges[0] || null;
+        } else {
+          // Fallback to best performer
+          const sortedTokens = priceData
+            .sort(
+              (a, b) =>
+                Math.abs(b.price_change_1h) - Math.abs(a.price_change_1h)
+            )
+            .slice(0, 10);
+
+          for (const token of sortedTokens) {
+            const direction = token.price_change_1h >= 0 ? "up" : "down";
+            if (
+              !options.forcePost &&
+              stateManager.isDuplicateSurge(
+                token.symbol,
+                Math.abs(token.price_change_1h),
+                direction
+              )
+            ) {
+              continue;
+            }
+
+            targetSurge = {
+              token,
+              surgePercentage: Math.abs(token.price_change_1h),
+              direction,
+              timeframe: "1hour",
+              volumeIncrease: 1.5,
+              timestamp: new Date(),
+              significance: "medium",
+            };
+            break;
+          }
+        }
+      }
+
+      if (!targetSurge) {
+        logger.error("❌ No suitable token found for posting");
+        return;
+      }
+
+      // Step 3: Generate AI analysis
+      logger.info(
+        `🤖 Generating AI analysis for ${targetSurge.token.symbol}...`
+      );
+      const analysis = await aiAnalyzer.analyzeSurge(targetSurge, "enhanced");
+
+      // Step 4: Generate and display preview
+      logger.info("🎨 Generating preview...");
+      const preview = await this.generatePreview(targetSurge, analysis);
+      this.displayPreview(preview);
+
+      // Step 5: Wait for user confirmation (unless auto-approved)
+      if (!options.autoApprove) {
+        console.log(
+          "❓ Would you like to post this tweet? (Run with --approve to post)"
+        );
+        console.log(
+          "   Command: npm run start post -- --token=" +
+            targetSurge.token.symbol +
+            " --approve"
+        );
+        console.log();
+        logger.info("⏸️  Preview generated. Use --approve flag to post.");
+        return;
+      }
+
+      // Step 6: Post if approved
+      logger.info("✅ Auto-approve enabled, posting tweet...");
+
+      // Security check (unless forced)
+      if (!options.forcePost) {
+        logger.info(
+          `🔍 Running security check for ${targetSurge.token.symbol}...`
+        );
+        const tokenInfo = tokenSecurityChecker.extractTokenInfo(
+          targetSurge.token
+        );
+
+        if (tokenInfo) {
+          const securityResult = await tokenSecurityChecker.checkTokenSecurity(
+            tokenInfo.network,
+            tokenInfo.address
+          );
+
+          tokenSecurityChecker.logSecurityCheck(
+            targetSurge.token.symbol,
+            securityResult
+          );
+
+          if (
+            securityResult &&
+            !tokenSecurityChecker.isTokenSafe(securityResult)
+          ) {
+            logger.error(
+              `🚨 SCAM DETECTED: Cannot post ${targetSurge.token.symbol} - Risk Level: ${securityResult.riskLevel}`
+            );
+            logger.error(`   Warnings: ${securityResult.warnings.join(", ")}`);
+            return;
+          }
+
+          if (securityResult) {
+            logger.info(
+              `✅ Security check passed for ${targetSurge.token.symbol} (Risk: ${securityResult.riskLevel})`
+            );
+          }
+        }
+      }
+
+      // Post the tweet with stat card
+      const enhancedToken = this.tryGetEnhancedTokenData(targetSurge.token);
+      const tweetId = await twitterBot.postSurgeTweet(
+        targetSurge,
+        analysis,
+        preview.statCardPath, // Include the stat card image
+        enhancedToken
+      );
+
+      await stateManager.recordProcessedSurge(
+        targetSurge.token.symbol,
+        targetSurge.surgePercentage,
+        tweetId,
+        targetSurge.direction
+      );
+      await stateManager.incrementTweetCount();
+
+      const duration = Date.now() - startTime;
+      logger.info(
+        `✅ Tweet posted successfully in ${duration}ms! Tweet ID: ${tweetId}`
+      );
+      console.log();
+      console.log("🎉 SUCCESS! Tweet posted with stat card.");
+      console.log(`🔗 Tweet ID: ${tweetId}`);
+      console.log();
+    } catch (error) {
+      logger.error("❌ Manual posting with preview failed:", error);
+      throw error;
+    }
   }
 }
 

@@ -143,6 +143,15 @@ export interface TweetData {
   analysis: AIAnalysis;
 }
 
+export interface TweetPreview {
+  content: string;
+  surge: SurgeDetection;
+  analysis: AIAnalysis;
+  statCardPath?: string;
+  characterCount: number;
+  timestamp: Date;
+}
+
 export interface ProcessedSurge {
   tokenSymbol: string;
   timestamp: Date;
