@@ -631,7 +631,7 @@ export class BotOrchestrator {
           logger.info(`✅ Stat card generated: ${statCardPath}`);
         } catch (error) {
           logger.warn(
-            `Failed to generate stat card for ${surge.token.symbol}, posting without image:`,
+            `⚠️ Failed to generate stat card for ${surge.token.symbol}, posting without image:`,
             error
           );
           statCardPath = undefined;
@@ -647,7 +647,7 @@ export class BotOrchestrator {
             enhancedToken
           );
 
-          // Record the surge as processed
+          // ✅ SUCCESS - Record the surge as processed ONLY after successful post
           await stateManager.recordProcessedSurge(
             surge.token.symbol,
             surge.surgePercentage,
@@ -660,7 +660,6 @@ export class BotOrchestrator {
 
           tweetsPosted++;
 
-          // No delay needed since we're only posting 1 tweet per cycle (hourly limit)
           logger.info(
             `✅ Tweet posted successfully (${tweetsPosted}/${limit} for this cycle)`
           );
@@ -670,16 +669,34 @@ export class BotOrchestrator {
             logger.info(`🕐 Hourly tweet limit reached, stopping cycle`);
             break;
           }
-        } catch (error) {
-          logAPIError("Tweet Posting", error as Error);
+        } catch (error: any) {
+          // Check if it's a rate limit error (429)
+          const isRateLimitError =
+            error?.code === 429 ||
+            error?.statusCode === 429 ||
+            error?.message?.includes("429") ||
+            error?.message?.toLowerCase().includes("rate limit");
 
-          // Still record as processed to avoid retry loops
-          await stateManager.recordProcessedSurge(
-            surge.token.symbol,
-            surge.surgePercentage,
-            undefined,
-            surge.direction
-          );
+          if (isRateLimitError) {
+            logger.warn(
+              `⏳ Twitter rate limit (429) for ${surge.token.symbol} - Will retry in next cycle`
+            );
+            // DON'T mark as processed - allow retry when rate limit resets
+            break; // Stop processing more surges this cycle
+          } else {
+            // For other errors, log and mark as processed to avoid infinite retries
+            logAPIError("Tweet Posting", error as Error);
+            logger.warn(
+              `❌ Marking ${surge.token.symbol} as processed to avoid retry loop`
+            );
+
+            await stateManager.recordProcessedSurge(
+              surge.token.symbol,
+              surge.surgePercentage,
+              undefined,
+              surge.direction
+            );
+          }
         }
       } catch (error) {
         logger.error(
