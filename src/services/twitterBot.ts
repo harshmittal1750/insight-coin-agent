@@ -115,7 +115,7 @@ export class TwitterBot {
    * @param analysis AI analysis of the surge
    * @returns Formatted tweet data optimized for engagement
    */
-  private async generateHighQualityTweetContent(
+  public async generateHighQualityTweetContent(
     surge: SurgeDetection,
     analysis: AIAnalysis
   ): Promise<TweetData> {

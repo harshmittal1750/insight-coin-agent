@@ -605,6 +605,33 @@ async function main(): Promise<void> {
       process.exit(0);
       break;
 
+    case "preview":
+      logger.info("👀 Preview mode...");
+      await botOrchestrator.initialize();
+
+      const previewOptions = bot.parsePostArguments();
+
+      // Show help if requested
+      if (process.argv.includes("--help") || process.argv.includes("-h")) {
+        bot.displayPostHelp();
+        process.exit(0);
+      }
+
+      try {
+        // Check if --approve flag is present
+        const autoApprove = process.argv.includes("--approve");
+
+        await botOrchestrator.manualPostWithPreview({
+          ...previewOptions,
+          autoApprove,
+        });
+        process.exit(0);
+      } catch (error) {
+        logger.error("Preview generation failed:", error);
+        process.exit(1);
+      }
+      break;
+
     case "post":
       logger.info("📝 Manual posting mode...");
       await botOrchestrator.initialize();
@@ -731,6 +758,9 @@ async function main(): Promise<void> {
         "  start          Start the bot in continuous mode (default)"
       );
       console.log("  test           Run a single test cycle");
+      console.log(
+        "  preview        Preview tweet with stat card before posting"
+      );
       console.log("  post           Manual posting with options");
       console.log("  feature        Post about a specific feature type");
       console.log("  features       List all available features");
@@ -746,6 +776,15 @@ async function main(): Promise<void> {
       );
       console.log(
         "  npm run start test                               # Test cycle"
+      );
+      console.log(
+        "  npm run start preview                            # Preview top surge"
+      );
+      console.log(
+        "  npm run start preview -- --token=BTC             # Preview specific token"
+      );
+      console.log(
+        "  npm run start preview -- --token=BTC --approve   # Preview and post"
       );
       console.log(
         "  npm run start post -- --tier=pro --token=BTC    # Post pro analysis for BTC"
