@@ -24,6 +24,7 @@
     "author": "Insight Coin AI",
     "license": "MIT",
     "dependencies": {
+        "@types/mongoose": "^5.11.96",
         "@types/node-telegram-bot-api": "^0.64.12",
         "axios": "^1.6.2",
         "canvas": "^3.1.2",
@@ -31,6 +32,8 @@
         "dotenv": "^16.3.1",
         "express": "^4.18.2",
         "lodash": "^4.17.21",
+        "mongodb": "^7.0.0",
+        "mongoose": "^8.20.0",
         "node-cron": "^3.0.3",
         "node-telegram-bot-api": "^0.66.0",
         "openai": "^4.20.1",

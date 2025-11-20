@@ -226,6 +226,10 @@ export interface Config {
     channelId: string;
     enabled: boolean;
   };
+  mongodb: {
+    uri: string;
+    enabled: boolean;
+  };
   surgeDetection: {
     duplicatePreventionHours: number;
   };
@@ -331,4 +335,134 @@ export class OpenAIAPIError extends Error {
     super(message);
     this.name = "OpenAIAPIError";
   }
+}
+
+// MongoDB Database Types
+export interface PostRecord {
+  _id?: string;
+  postType: "surge" | "feature" | "weekly_hot" | "manual";
+  platform: "twitter" | "telegram" | "both";
+  
+  // Post identifiers
+  twitterId?: string;
+  telegramMessageId?: number;
+  
+  // Token information
+  tokenSymbol: string;
+  tokenName: string;
+  tokenId?: string;
+  
+  // Market data at time of post
+  price: number;
+  marketCap: number;
+  volume24h: number;
+  priceChange1h?: number;
+  priceChange24h?: number;
+  priceChange7d?: number;
+  
+  // Surge/Feature specific data
+  surgePercentage?: number;
+  surgeDirection?: "up" | "down";
+  timeframe?: string;
+  significance: "low" | "medium" | "high";
+  featureType?: FeatureType;
+  
+  // Network and contract info
+  network?: string;
+  contractAddress?: string;
+  
+  // Content
+  content: string;
+  analysis?: {
+    summary: string;
+    keyPoints: string[];
+    riskLevel?: string;
+    sentiment?: string;
+  };
+  
+  // Media
+  hasImage: boolean;
+  imagePath?: string;
+  
+  // Metadata
+  timestamp: Date;
+  postedAt: Date;
+  
+  // Engagement tracking (can be updated later)
+  engagement?: {
+    twitterLikes?: number;
+    twitterRetweets?: number;
+    twitterReplies?: number;
+    telegramViews?: number;
+    lastUpdated?: Date;
+  };
+  
+  // Status
+  status: "posted" | "failed" | "deleted";
+  error?: string;
+}
+
+export interface AnalyticsRecord {
+  _id?: string;
+  date: Date;
+  
+  // Daily stats
+  totalPosts: number;
+  surgesPosts: number;
+  featurePosts: number;
+  weeklyHotPosts: number;
+  
+  // Platform breakdown
+  twitterPosts: number;
+  telegramPosts: number;
+  bothPlatforms: number;
+  
+  // Performance
+  avgSurgePercentage: number;
+  topPerformingToken?: {
+    symbol: string;
+    surgePercentage: number;
+  };
+  
+  // Token diversity
+  uniqueTokens: number;
+  topNetworks: Array<{
+    network: string;
+    count: number;
+  }>;
+  
+  // Engagement (if available)
+  totalEngagement?: {
+    likes: number;
+    retweets: number;
+    replies: number;
+  };
+}
+
+export interface TokenHistoryRecord {
+  _id?: string;
+  tokenSymbol: string;
+  tokenName: string;
+  tokenId: string;
+  
+  // Historical posts
+  posts: Array<{
+    postId: string;
+    timestamp: Date;
+    surgePercentage?: number;
+    price: number;
+    marketCap: number;
+  }>;
+  
+  // Aggregated stats
+  totalPosts: number;
+  firstPosted: Date;
+  lastPosted: Date;
+  avgSurgePercentage: number;
+  maxSurgePercentage: number;
+  
+  // Performance tracking
+  priceAtFirstPost?: number;
+  priceAtLastPost?: number;
+  priceChangeOverall?: number;
 }

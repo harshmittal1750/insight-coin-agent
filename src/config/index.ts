@@ -49,6 +49,10 @@ export class ConfigManager {
         channelId: process.env.TELEGRAM_CHANNEL_ID || "",
         enabled: process.env.TELEGRAM_ENABLED === "true",
       },
+      mongodb: {
+        uri: process.env.MONGODB_URI || "",
+        enabled: process.env.MONGODB_ENABLED === "true",
+      },
       surgeDetection: {
         duplicatePreventionHours: parseInt(
           process.env.DUPLICATE_PREVENTION_HOURS || "2"

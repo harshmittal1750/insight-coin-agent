@@ -11,6 +11,8 @@ import {
   ContractVerifier,
 } from "../services/contractVerifier";
 import { statCardGenerator } from "../services/statCardGenerator";
+import { databaseService } from "../services/database";
+import { postDatabase } from "../services/postDatabase";
 import { config } from "../config";
 import {
   logger,
@@ -42,6 +44,11 @@ export class BotOrchestrator {
 
       // Initialize state manager
       await stateManager.initialize();
+
+      // Initialize MongoDB connection if enabled
+      if (config.mongodb.enabled && config.mongodb.uri) {
+        await databaseService.connect();
+      }
 
       // Auto-cleanup old state on startup to prevent stale duplicates
       await this.performStartupCleanup();
@@ -96,6 +103,11 @@ export class BotOrchestrator {
     if (this.cronInterval) {
       clearInterval(this.cronInterval);
       this.cronInterval = null;
+    }
+
+    // Disconnect from MongoDB
+    if (config.mongodb.enabled) {
+      await databaseService.disconnect();
     }
 
     logBotStopped();
@@ -653,12 +665,13 @@ export class BotOrchestrator {
           );
 
           // Post to Telegram if enabled
+          let telegramMessageId: number | undefined;
           if (config.telegram.enabled) {
             try {
               logger.info(
                 `📱 Posting to Telegram channel for ${surge.token.symbol}...`
               );
-              const telegramMessageId = await telegramBot.postSurgeAlert(
+              telegramMessageId = await telegramBot.postSurgeAlert(
                 surge,
                 analysis,
                 statCardPath // Use the same stat card image
@@ -671,6 +684,28 @@ export class BotOrchestrator {
               logger.warn(
                 `⚠️ Failed to post to Telegram for ${surge.token.symbol}:`,
                 telegramError
+              );
+            }
+          }
+
+          // Save to database if enabled
+          if (config.mongodb.enabled) {
+            try {
+              const enhancedToken = this.tryGetEnhancedTokenData(surge.token);
+              await postDatabase.saveSurgePost(
+                surge,
+                analysis,
+                tweetId,
+                telegramMessageId,
+                statCardPath,
+                enhancedToken?.network,
+                enhancedToken?.contractAddress
+              );
+            } catch (dbError) {
+              // Log but don't fail if database save fails
+              logger.warn(
+                `⚠️ Failed to save to database for ${surge.token.symbol}:`,
+                dbError
               );
             }
           }
@@ -1618,11 +1653,11 @@ export class BotOrchestrator {
       );
 
       // Post to Telegram if enabled
+      let telegramMessageId: number | undefined;
       if (config.telegram.enabled) {
         try {
           logger.info(`📱 Posting weekly hot projects to Telegram channel...`);
-          const telegramMessageId =
-            await telegramBot.postWeeklyHotProjects(result);
+          telegramMessageId = await telegramBot.postWeeklyHotProjects(result);
           logger.info(
             `✅ Weekly hot projects posted to Telegram successfully (Message ID: ${telegramMessageId})`
           );
@@ -1631,6 +1666,23 @@ export class BotOrchestrator {
           logger.warn(
             `⚠️ Failed to post weekly hot projects to Telegram:`,
             telegramError
+          );
+        }
+      }
+
+      // Save to database if enabled
+      if (config.mongodb.enabled) {
+        try {
+          await postDatabase.saveWeeklyHotPost(
+            result.projects,
+            finalResult.data?.id,
+            telegramMessageId,
+            result.imagePath
+          );
+        } catch (dbError) {
+          logger.warn(
+            `⚠️ Failed to save weekly hot projects to database:`,
+            dbError
           );
         }
       }
