@@ -221,6 +221,11 @@ export interface Config {
     accessToken: string;
     accessSecret: string;
   };
+  telegram: {
+    botToken: string;
+    channelId: string;
+    enabled: boolean;
+  };
   surgeDetection: {
     duplicatePreventionHours: number;
   };
@@ -305,6 +310,16 @@ export class TwitterAPIError extends Error {
   ) {
     super(message);
     this.name = "TwitterAPIError";
+  }
+}
+
+export class TelegramAPIError extends Error {
+  constructor(
+    message: string,
+    public statusCode?: number
+  ) {
+    super(message);
+    this.name = "TelegramAPIError";
   }
 }
 

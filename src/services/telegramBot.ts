@@ -1,0 +1,352 @@
+import TelegramBot from "node-telegram-bot-api";
+import { SurgeDetection, AIAnalysis, TelegramAPIError } from "../types";
+import { config } from "../config";
+import { logger, logAPIError } from "../utils/logger";
+import {
+  getEnhancedTokenInfo,
+  getNetworkEmoji,
+  getNetworkDisplayName,
+  getTradingPlatformInfo,
+  formatPrice,
+  formatMarketCap,
+  shortenAddress,
+  isLikelyMemecoin,
+} from "../utils/tokenUtils";
+import * as fs from "fs";
+import { WeeklyHotProjectsResult } from "./weeklyHotProjectsService";
+
+export class TelegramBotService {
+  private readonly bot: TelegramBot;
+  private readonly channelId: string;
+
+  constructor() {
+    // Initialize bot without polling (webhook mode for production)
+    this.bot = new TelegramBot(config.telegram.botToken, { polling: false });
+    this.channelId = config.telegram.channelId;
+  }
+
+  /**
+   * Post a surge alert to the Telegram channel
+   * @param surge The detected surge
+   * @param analysis AI analysis of the surge
+   * @param imagePath Optional path to stat card image
+   * @returns Message ID if successful
+   */
+  public async postSurgeAlert(
+    surge: SurgeDetection,
+    analysis: AIAnalysis,
+    imagePath?: string
+  ): Promise<number> {
+    try {
+      // Generate message content
+      const message = this.generateMessageContent(surge, analysis);
+
+      logger.info(
+        `📱 Posting Telegram alert for ${surge.token.symbol} to channel ${this.channelId}`
+      );
+
+      let messageId: number;
+
+      // Post with image if provided
+      if (imagePath && fs.existsSync(imagePath)) {
+        try {
+          logger.info(`📷 Uploading image to Telegram: ${imagePath}`);
+          const result = await this.bot.sendPhoto(this.channelId, imagePath, {
+            caption: message,
+            parse_mode: "HTML",
+          });
+          messageId = result.message_id;
+          logger.info(`✅ Telegram photo posted with message ID: ${messageId}`);
+        } catch (imageError) {
+          logger.warn(
+            `Failed to upload image to Telegram: ${imageError}, posting text only`
+          );
+          // Fallback to text-only message
+          const result = await this.bot.sendMessage(this.channelId, message, {
+            parse_mode: "HTML",
+            disable_web_page_preview: false,
+          });
+          messageId = result.message_id;
+        }
+      } else {
+        // Post text-only message
+        const result = await this.bot.sendMessage(this.channelId, message, {
+          parse_mode: "HTML",
+          disable_web_page_preview: false,
+        });
+        messageId = result.message_id;
+        logger.info(`✅ Telegram message posted with ID: ${messageId}`);
+      }
+
+      logger.info(
+        `✅ Telegram alert posted successfully for ${surge.token.symbol}`
+      );
+      return messageId;
+    } catch (error) {
+      if (error instanceof Error) {
+        logAPIError("Telegram", error);
+        throw new TelegramAPIError(
+          `Failed to post Telegram alert: ${error.message}`
+        );
+      }
+      throw new TelegramAPIError(
+        `Unexpected error posting Telegram alert: ${error}`
+      );
+    }
+  }
+
+  /**
+   * Post weekly hot projects to the Telegram channel
+   * @param result The weekly hot projects result with chart and text
+   * @returns Message ID if successful
+   */
+  public async postWeeklyHotProjects(
+    result: WeeklyHotProjectsResult
+  ): Promise<number> {
+    try {
+      // Generate message content
+      const message = this.generateWeeklyHotProjectsMessage(result);
+
+      logger.info(
+        `📱 Posting weekly hot projects to Telegram channel ${this.channelId}`
+      );
+
+      let messageId: number;
+
+      // Post with image
+      if (result.imagePath && fs.existsSync(result.imagePath)) {
+        try {
+          logger.info(
+            `📷 Uploading weekly chart to Telegram: ${result.imagePath}`
+          );
+          const telegramResult = await this.bot.sendPhoto(
+            this.channelId,
+            result.imagePath,
+            {
+              caption: message,
+              parse_mode: "HTML",
+            }
+          );
+          messageId = telegramResult.message_id;
+          logger.info(
+            `✅ Telegram weekly chart posted with message ID: ${messageId}`
+          );
+        } catch (imageError) {
+          logger.warn(
+            `Failed to upload weekly chart to Telegram: ${imageError}, posting text only`
+          );
+          // Fallback to text-only message
+          const telegramResult = await this.bot.sendMessage(
+            this.channelId,
+            message,
+            {
+              parse_mode: "HTML",
+              disable_web_page_preview: false,
+            }
+          );
+          messageId = telegramResult.message_id;
+        }
+      } else {
+        // Post text-only message
+        const telegramResult = await this.bot.sendMessage(
+          this.channelId,
+          message,
+          {
+            parse_mode: "HTML",
+            disable_web_page_preview: false,
+          }
+        );
+        messageId = telegramResult.message_id;
+        logger.info(`✅ Telegram weekly message posted with ID: ${messageId}`);
+      }
+
+      logger.info(`✅ Weekly hot projects posted successfully to Telegram`);
+      return messageId;
+    } catch (error) {
+      if (error instanceof Error) {
+        logAPIError("Telegram Weekly Post", error);
+        throw new TelegramAPIError(
+          `Failed to post weekly hot projects to Telegram: ${error.message}`
+        );
+      }
+      throw new TelegramAPIError(
+        `Unexpected error posting weekly hot projects to Telegram: ${error}`
+      );
+    }
+  }
+
+  /**
+   * Generate formatted message content for Telegram
+   * Uses HTML formatting for Telegram
+   * @param surge The detected surge
+   * @param analysis AI analysis of the surge
+   * @returns Formatted message string
+   */
+  private generateMessageContent(
+    surge: SurgeDetection,
+    analysis: AIAnalysis
+  ): string {
+    const { token, surgePercentage, timeframe, significance } = surge;
+
+    // Get enhanced token information
+    const enhancedInfo = getEnhancedTokenInfo(token);
+    const isMemecoin = isLikelyMemecoin(token.symbol, token.name);
+
+    // Format data
+    const priceFormatted = formatPrice(token.current_price);
+    const percentageFormatted = surgePercentage.toFixed(2);
+    const mcapFormatted = formatMarketCap(token.market_cap);
+
+    // Direction indicators
+    const directionEmoji = surge.direction === "down" ? "📉" : "📈";
+    const alertType =
+      surge.direction === "down" ? "CRASH ALERT" : "SURGE DETECTED";
+    const rarityIndicator =
+      significance === "high"
+        ? "🔥 RARE "
+        : significance === "medium"
+          ? "⚡ "
+          : "";
+    const memeIndicator = isMemecoin ? "🐸 " : "";
+
+    // Build message with HTML formatting
+    let message = `<b>${rarityIndicator}${memeIndicator}$${token.symbol} ${alertType}!</b>\n\n`;
+    message += `${directionEmoji} <b>${surge.direction === "down" ? "" : "+"}${percentageFormatted}%</b> in ${timeframe}\n`;
+    message += `💰 Price: $${priceFormatted}\n`;
+    message += `💎 Market Cap: ${mcapFormatted}\n`;
+
+    // Add network information
+    if (enhancedInfo?.network) {
+      const networkEmoji = getNetworkEmoji(enhancedInfo.network);
+      const networkName = getNetworkDisplayName(enhancedInfo.network);
+      message += `${networkEmoji} ${networkName}\n`;
+
+      // Add contract/address if available
+      if (enhancedInfo.address && enhancedInfo.address !== "unknown") {
+        const shortAddress = shortenAddress(enhancedInfo.address, false);
+        message += `📋 <code>${shortAddress}</code>\n`;
+      }
+    }
+
+    // Add trading link
+    if (
+      enhancedInfo?.network &&
+      enhancedInfo?.address &&
+      enhancedInfo.address !== "unknown"
+    ) {
+      const platformInfo = getTradingPlatformInfo(enhancedInfo.network);
+      if (platformInfo) {
+        message += `\n🔗 <a href="${platformInfo.url}">${platformInfo.tag}</a>\n`;
+      }
+    }
+
+    // Add analysis snippet
+    if (analysis.summary && analysis.summary.length > 0) {
+      const keyInsight = analysis.keyTakeaways?.[0] || analysis.summary;
+      if (keyInsight.length <= 200) {
+        message += `\n💡 <i>${keyInsight}</i>\n`;
+      }
+    }
+
+    // Add disclaimer
+    message += `\n⚠️ NFA • DYOR`;
+
+    return message;
+  }
+
+  /**
+   * Generate formatted message for weekly hot projects
+   * @param result The weekly hot projects result
+   * @returns Formatted message string
+   */
+  private generateWeeklyHotProjectsMessage(
+    result: WeeklyHotProjectsResult
+  ): string {
+    let message = `<b>🔥 This Week's Hottest Web3 Projects</b>\n\n`;
+    message += `<i>By 7-Day Gains • Market Cap &gt; $1B</i>\n\n`;
+
+    // List projects
+    result.projects.forEach((project, index) => {
+      const rank = index + 1;
+      const rankEmoji =
+        rank === 1 ? "🥇" : rank === 2 ? "🥈" : rank === 3 ? "🥉" : `${rank}.`;
+
+      // Format market cap
+      const mcapFormatted = `$${(project.marketCap / 1_000_000_000).toFixed(1)}B`;
+
+      // Format price
+      const priceFormatted =
+        project.price < 1
+          ? `$${project.price.toFixed(6)}`
+          : project.price < 100
+            ? `$${project.price.toFixed(4)}`
+            : `$${project.price.toFixed(2)}`;
+
+      // Add Twitter handle if available, otherwise use name
+      const projectName = project.twitterHandle
+        ? `@${project.twitterHandle}`
+        : project.name;
+
+      message += `${rankEmoji} <b>${projectName}</b> ($${project.symbol})\n`;
+      message += `   💰 ${priceFormatted} • 💎 ${mcapFormatted}\n`;
+      message += `   📈 <b>+${project.change7d.toFixed(1)}%</b> (7d)\n\n`;
+    });
+
+    // Add footer
+    message += `\n⚠️ NFA • DYOR\n`;
+    message += `\n#Web3 #Crypto #Gains #DeFi`;
+
+    return message;
+  }
+
+  /**
+   * Test Telegram bot connection
+   * @returns True if connection is successful
+   */
+  public async testConnection(): Promise<boolean> {
+    try {
+      const me = await this.bot.getMe();
+      logger.info(
+        `Telegram bot connection successful. Bot username: @${me.username}`
+      );
+
+      // Try to get channel info
+      try {
+        const chat = await this.bot.getChat(this.channelId);
+        logger.info(
+          `Telegram channel verified: ${chat.title || this.channelId}`
+        );
+      } catch (channelError) {
+        logger.warn(
+          `Could not verify channel ${this.channelId}. Make sure the bot is added as an admin.`
+        );
+      }
+
+      return true;
+    } catch (error) {
+      logAPIError("Telegram Connection Test", error as Error);
+      return false;
+    }
+  }
+
+  /**
+   * Send a test message to the channel
+   * @param message Test message to send
+   * @returns True if successful
+   */
+  public async sendTestMessage(message: string): Promise<boolean> {
+    try {
+      await this.bot.sendMessage(this.channelId, message, {
+        parse_mode: "HTML",
+      });
+      logger.info("Test message sent successfully to Telegram channel");
+      return true;
+    } catch (error) {
+      logAPIError("Telegram Test Message", error as Error);
+      return false;
+    }
+  }
+}
+
+// Singleton instance
+export const telegramBot = new TelegramBotService();

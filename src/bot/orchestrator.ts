@@ -2,6 +2,7 @@ import { enhancedPriceFetcher } from "../services/enhancedPriceFetcher";
 import { surgeDetector } from "../services/surgeDetector";
 import { aiAnalyzer } from "../services/aiAnalyzer";
 import { twitterBot } from "../services/twitterBot";
+import { telegramBot } from "../services/telegramBot";
 import { stateManager } from "../services/stateManager";
 import { featureManager } from "../services/featureManager";
 import { tokenSecurityChecker } from "../services/tokenSecurityChecker";
@@ -647,6 +648,33 @@ export class BotOrchestrator {
             enhancedToken
           );
 
+          logger.info(
+            `✅ Tweet posted successfully (${tweetsPosted + 1}/${limit} for this cycle)`
+          );
+
+          // Post to Telegram if enabled
+          if (config.telegram.enabled) {
+            try {
+              logger.info(
+                `📱 Posting to Telegram channel for ${surge.token.symbol}...`
+              );
+              const telegramMessageId = await telegramBot.postSurgeAlert(
+                surge,
+                analysis,
+                statCardPath // Use the same stat card image
+              );
+              logger.info(
+                `✅ Telegram alert posted successfully (Message ID: ${telegramMessageId})`
+              );
+            } catch (telegramError) {
+              // Log but don't fail the entire process if Telegram fails
+              logger.warn(
+                `⚠️ Failed to post to Telegram for ${surge.token.symbol}:`,
+                telegramError
+              );
+            }
+          }
+
           // ✅ SUCCESS - Record the surge as processed ONLY after successful post
           await stateManager.recordProcessedSurge(
             surge.token.symbol,
@@ -659,10 +687,6 @@ export class BotOrchestrator {
           await stateManager.incrementTweetCount();
 
           tweetsPosted++;
-
-          logger.info(
-            `✅ Tweet posted successfully (${tweetsPosted}/${limit} for this cycle)`
-          );
 
           // Break after first successful tweet to respect hourly limit
           if (tweetsPosted >= limit) {
@@ -1467,6 +1491,48 @@ export class BotOrchestrator {
   }
 
   /**
+   * Post weekly hot projects to Telegram only
+   */
+  public async postWeeklyHotProjectsToTelegram(): Promise<number | undefined> {
+    try {
+      logger.info(
+        "🔥 Starting weekly hot projects posting to Telegram only..."
+      );
+
+      if (!config.telegram.enabled) {
+        logger.warn("⚠️ Telegram is not enabled in config");
+        return undefined;
+      }
+
+      const { weeklyHotProjectsService } = await import(
+        "../services/weeklyHotProjectsService"
+      );
+
+      // Generate the weekly hot projects post
+      const result =
+        await weeklyHotProjectsService.generateWeeklyHotProjectsPost();
+
+      logger.info(`📱 Posting weekly hot projects to Telegram channel...`);
+      const telegramMessageId = await telegramBot.postWeeklyHotProjects(result);
+
+      logger.info(
+        `✅ Weekly hot projects posted to Telegram successfully (Message ID: ${telegramMessageId})`
+      );
+      logger.info(
+        `📊 Featured ${result.projects.length} projects with avg gain: ${(
+          result.projects.reduce((sum, p) => sum + p.change7d, 0) /
+          result.projects.length
+        ).toFixed(1)}%`
+      );
+
+      return telegramMessageId;
+    } catch (error) {
+      logger.error("Failed to post weekly hot projects to Telegram:", error);
+      throw error;
+    }
+  }
+
+  /**
    * Generate and post weekly hot projects
    */
   public async postWeeklyHotProjects(): Promise<string | undefined> {
@@ -1542,7 +1608,7 @@ export class BotOrchestrator {
       await stateManager.recordWeeklyHotProjectsPost(finalResult.data?.id);
 
       logger.info(
-        `✅ Weekly hot projects posted successfully! Tweet ID: ${finalResult.data?.id}`
+        `✅ Weekly hot projects posted successfully to Twitter! Tweet ID: ${finalResult.data?.id}`
       );
       logger.info(
         `📊 Featured ${result.projects.length} projects with avg gain: ${(
@@ -1550,6 +1616,24 @@ export class BotOrchestrator {
           result.projects.length
         ).toFixed(1)}%`
       );
+
+      // Post to Telegram if enabled
+      if (config.telegram.enabled) {
+        try {
+          logger.info(`📱 Posting weekly hot projects to Telegram channel...`);
+          const telegramMessageId =
+            await telegramBot.postWeeklyHotProjects(result);
+          logger.info(
+            `✅ Weekly hot projects posted to Telegram successfully (Message ID: ${telegramMessageId})`
+          );
+        } catch (telegramError) {
+          // Log but don't fail the entire process if Telegram fails
+          logger.warn(
+            `⚠️ Failed to post weekly hot projects to Telegram:`,
+            telegramError
+          );
+        }
+      }
 
       return finalResult.data?.id;
     } catch (error) {
@@ -1859,6 +1943,30 @@ export class BotOrchestrator {
         enhancedToken
       );
 
+      logger.info(`✅ Tweet posted successfully! Tweet ID: ${tweetId}`);
+
+      // Post to Telegram if enabled
+      if (config.telegram.enabled) {
+        try {
+          logger.info(
+            `📱 Posting to Telegram channel for ${targetSurge.token.symbol}...`
+          );
+          const telegramMessageId = await telegramBot.postSurgeAlert(
+            targetSurge,
+            analysis,
+            preview.statCardPath // Use the same stat card image
+          );
+          logger.info(
+            `✅ Telegram alert posted successfully (Message ID: ${telegramMessageId})`
+          );
+        } catch (telegramError) {
+          logger.warn(
+            `⚠️ Failed to post to Telegram for ${targetSurge.token.symbol}:`,
+            telegramError
+          );
+        }
+      }
+
       await stateManager.recordProcessedSurge(
         targetSurge.token.symbol,
         targetSurge.surgePercentage,
@@ -1869,10 +1977,14 @@ export class BotOrchestrator {
 
       const duration = Date.now() - startTime;
       logger.info(
-        `✅ Tweet posted successfully in ${duration}ms! Tweet ID: ${tweetId}`
+        `✅ Manual post completed in ${duration}ms! Tweet ID: ${tweetId}`
       );
       console.log();
-      console.log("🎉 SUCCESS! Tweet posted with stat card.");
+      console.log(
+        "🎉 SUCCESS! Posted to Twitter" +
+          (config.telegram.enabled ? " and Telegram" : "") +
+          " with stat card."
+      );
       console.log(`🔗 Tweet ID: ${tweetId}`);
       console.log();
     } catch (error) {

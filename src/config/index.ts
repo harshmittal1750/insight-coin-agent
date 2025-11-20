@@ -44,6 +44,11 @@ export class ConfigManager {
         accessToken: process.env.TWITTER_ACCESS_TOKEN || "",
         accessSecret: process.env.TWITTER_ACCESS_SECRET || "",
       },
+      telegram: {
+        botToken: process.env.TELEGRAM_BOT_TOKEN || "",
+        channelId: process.env.TELEGRAM_CHANNEL_ID || "",
+        enabled: process.env.TELEGRAM_ENABLED === "true",
+      },
       surgeDetection: {
         duplicatePreventionHours: parseInt(
           process.env.DUPLICATE_PREVENTION_HOURS || "2"

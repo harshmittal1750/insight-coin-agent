@@ -549,6 +549,9 @@ async function main(): Promise<void> {
   const bot = new CryptoSurgeBot();
   const command = process.argv[2];
 
+  // Debug: Log the command being executed
+  logger.info(`🔍 Command received: "${command}" (argv: ${JSON.stringify(process.argv)})`);
+
   switch (command) {
     case "status":
       await botOrchestrator.initialize();
@@ -718,6 +721,23 @@ async function main(): Promise<void> {
       process.exit(0);
       break;
 
+    case "weekly-hot-telegram":
+      logger.info("📱 Generating weekly hot projects for Telegram only...");
+      try {
+        await botOrchestrator.initialize();
+        const messageId = await botOrchestrator.postWeeklyHotProjectsToTelegram();
+        if (messageId) {
+          logger.info(`✅ Weekly hot projects posted to Telegram! Message ID: ${messageId}`);
+        } else {
+          logger.warn("⚠️ Weekly hot projects not posted (Telegram may be disabled)");
+        }
+      } catch (error) {
+        logger.error("Failed to post weekly hot projects to Telegram:", error);
+        process.exit(1);
+      }
+      process.exit(0);
+      break;
+
     case "reset-daily":
       logger.info("🔄 Forcing daily reset...");
       try {
@@ -765,7 +785,8 @@ async function main(): Promise<void> {
       console.log("  feature        Post about a specific feature type");
       console.log("  features       List all available features");
       console.log("  chart-test     Test chart generation for multiple tokens");
-      console.log("  weekly-hot     Generate and post weekly hot projects");
+      console.log("  weekly-hot     Generate and post weekly hot projects (Twitter + Telegram)");
+      console.log("  weekly-hot-telegram  Post weekly hot projects to Telegram only");
       console.log("  tokens         List available tokens to post about");
       console.log("  status         Show current bot status");
       console.log("  help           Show this help message");
@@ -796,7 +817,10 @@ async function main(): Promise<void> {
         "  npm run start features                           # List all features"
       );
       console.log(
-        "  npm run start weekly-hot                         # Post weekly hot projects"
+        "  npm run start weekly-hot                         # Post weekly hot (Twitter + Telegram)"
+      );
+      console.log(
+        "  npm run start weekly-hot-telegram                # Post weekly hot (Telegram only)"
       );
       console.log(
         "  npm run start tokens                             # List available tokens"
