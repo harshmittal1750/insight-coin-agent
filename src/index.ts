@@ -550,7 +550,9 @@ async function main(): Promise<void> {
   const command = process.argv[2];
 
   // Debug: Log the command being executed
-  logger.info(`🔍 Command received: "${command}" (argv: ${JSON.stringify(process.argv)})`);
+  logger.info(
+    `🔍 Command received: "${command}" (argv: ${JSON.stringify(process.argv)})`
+  );
 
   switch (command) {
     case "status":
@@ -725,11 +727,16 @@ async function main(): Promise<void> {
       logger.info("📱 Generating weekly hot projects for Telegram only...");
       try {
         await botOrchestrator.initialize();
-        const messageId = await botOrchestrator.postWeeklyHotProjectsToTelegram();
+        const messageId =
+          await botOrchestrator.postWeeklyHotProjectsToTelegram();
         if (messageId) {
-          logger.info(`✅ Weekly hot projects posted to Telegram! Message ID: ${messageId}`);
+          logger.info(
+            `✅ Weekly hot projects posted to Telegram! Message ID: ${messageId}`
+          );
         } else {
-          logger.warn("⚠️ Weekly hot projects not posted (Telegram may be disabled)");
+          logger.warn(
+            "⚠️ Weekly hot projects not posted (Telegram may be disabled)"
+          );
         }
       } catch (error) {
         logger.error("Failed to post weekly hot projects to Telegram:", error);
@@ -785,8 +792,12 @@ async function main(): Promise<void> {
       console.log("  feature        Post about a specific feature type");
       console.log("  features       List all available features");
       console.log("  chart-test     Test chart generation for multiple tokens");
-      console.log("  weekly-hot     Generate and post weekly hot projects (Twitter + Telegram)");
-      console.log("  weekly-hot-telegram  Post weekly hot projects to Telegram only");
+      console.log(
+        "  weekly-hot     Generate and post weekly hot projects (Twitter + Telegram)"
+      );
+      console.log(
+        "  weekly-hot-telegram  Post weekly hot projects to Telegram only"
+      );
       console.log("  tokens         List available tokens to post about");
       console.log("  status         Show current bot status");
       console.log("  help           Show this help message");
@@ -841,29 +852,85 @@ async function main(): Promise<void> {
   }
 }
 
-// Handle Railway specific environment
-if (process.env.RAILWAY_ENVIRONMENT) {
-  logger.info("🚄 Detected Railway environment");
-
-  // Set up a simple HTTP server for Railway health checks
+// Set up HTTP API server (for Railway and local development)
+async function startApiServer() {
   const express = require("express");
   const app = express();
   const port = process.env.PORT || 3000;
 
+  // Middleware
+  app.use(express.json());
+
+  // CORS middleware for development
+  app.use((req: any, res: any, next: any) => {
+    res.header("Access-Control-Allow-Origin", "*");
+    res.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.header("Access-Control-Allow-Headers", "Content-Type");
+    if (req.method === "OPTIONS") {
+      return res.sendStatus(200);
+    }
+    next();
+  });
+
+  // Root endpoint
   app.get("/", (req: any, res: any) => {
     res.json({
+      name: "InsightCoin AI - Crypto Surge Detection Bot",
+      version: "1.0.0",
       status: "running",
-      bot: botOrchestrator.getStatus(),
+      endpoints: {
+        health: "/health",
+        status: "/api/status",
+        posts: "/api/posts",
+        tokenPosts: "/api/posts/token/:symbol",
+        analytics: "/api/analytics/daily",
+        tokenHistory: "/api/token/:symbol/history",
+        stats: "/api/stats",
+        summary: "/api/analytics/summary",
+      },
+      documentation: "harshmittal.dev@gmail.com",
       timestamp: new Date().toISOString(),
     });
   });
 
+  // Import and use API routes
+  const apiRoutes = await import("./api/routes");
+  app.use("/api", apiRoutes.default);
+
+  // Legacy health check endpoint (keep for backwards compatibility)
   app.get("/health", (req: any, res: any) => {
     res.json({ status: "healthy", timestamp: new Date().toISOString() });
   });
 
+  // 404 handler
+  app.use((req: any, res: any) => {
+    res.status(404).json({
+      success: false,
+      error: "Endpoint not found",
+      path: req.path,
+    });
+  });
+
+  // Error handler
+  app.use((err: any, req: any, res: any, next: any) => {
+    logger.error("API Error:", err);
+    res.status(500).json({
+      success: false,
+      error: "Internal server error",
+    });
+  });
+
   app.listen(port, () => {
-    logger.info(`🌐 Health check server running on port ${port}`);
+    logger.info(`🌐 API server running on port ${port}`);
+    logger.info(`📊 API endpoints available at http://localhost:${port}/api`);
+  });
+}
+
+// Start API server if in Railway environment or API_ENABLED is true
+if (process.env.RAILWAY_ENVIRONMENT || process.env.API_ENABLED === "true") {
+  logger.info("🚀 Starting API server...");
+  startApiServer().catch((error) => {
+    logger.error("Failed to start API server:", error);
   });
 }
 
