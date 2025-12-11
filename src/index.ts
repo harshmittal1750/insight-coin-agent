@@ -745,6 +745,47 @@ async function main(): Promise<void> {
       process.exit(0);
       break;
 
+    case "volatile-tokens":
+      logger.info("🔥 Generating weekly volatile tokens report...");
+      try {
+        await botOrchestrator.initialize();
+        const tweetId = await botOrchestrator.postWeeklyVolatileTokens();
+        if (tweetId) {
+          logger.info(
+            `✅ Weekly volatile tokens posted successfully! Tweet ID: ${tweetId}`
+          );
+        } else {
+          logger.warn("⚠️ Volatile tokens not posted (check configuration)");
+        }
+      } catch (error) {
+        logger.error("Failed to post volatile tokens:", error);
+        process.exit(1);
+      }
+      process.exit(0);
+      break;
+
+    case "volatile-tokens-telegram":
+      logger.info("🔥 Generating weekly volatile tokens for Telegram only...");
+      try {
+        await botOrchestrator.initialize();
+        const messageId =
+          await botOrchestrator.postWeeklyVolatileTokensToTelegram();
+        if (messageId) {
+          logger.info(
+            `✅ Volatile tokens posted to Telegram! Message ID: ${messageId}`
+          );
+        } else {
+          logger.warn(
+            "⚠️ Volatile tokens not posted (Telegram may be disabled)"
+          );
+        }
+      } catch (error) {
+        logger.error("Failed to post volatile tokens to Telegram:", error);
+        process.exit(1);
+      }
+      process.exit(0);
+      break;
+
     case "reset-daily":
       logger.info("🔄 Forcing daily reset...");
       try {
@@ -798,6 +839,12 @@ async function main(): Promise<void> {
       console.log(
         "  weekly-hot-telegram  Post weekly hot projects to Telegram only"
       );
+      console.log(
+        "  volatile-tokens      Post weekly volatile tokens (Twitter + Telegram)"
+      );
+      console.log(
+        "  volatile-tokens-telegram  Post weekly volatile tokens to Telegram only"
+      );
       console.log("  tokens         List available tokens to post about");
       console.log("  status         Show current bot status");
       console.log("  help           Show this help message");
@@ -832,6 +879,12 @@ async function main(): Promise<void> {
       );
       console.log(
         "  npm run start weekly-hot-telegram                # Post weekly hot (Telegram only)"
+      );
+      console.log(
+        "  npm run start volatile-tokens                    # Post volatile tokens (Twitter + Telegram)"
+      );
+      console.log(
+        "  npm run start volatile-tokens-telegram           # Post volatile tokens (Telegram only)"
       );
       console.log(
         "  npm run start tokens                             # List available tokens"

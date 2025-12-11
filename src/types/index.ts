@@ -346,7 +346,7 @@ export class OpenAIAPIError extends Error {
 // MongoDB Database Types
 export interface PostRecord {
   _id?: string;
-  postType: "surge" | "feature" | "weekly_hot" | "manual";
+  postType: "surge" | "feature" | "weekly_hot" | "volatile_tokens" | "manual";
   platform: "twitter" | "telegram" | "both";
   
   // Post identifiers

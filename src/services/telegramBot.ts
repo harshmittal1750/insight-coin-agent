@@ -177,6 +177,86 @@ export class TelegramBotService {
   }
 
   /**
+   * Post weekly volatile tokens to Telegram
+   */
+  public async postVolatileTokens(
+    result: any // WeeklyVolatileTokensResult from weeklyVolatileTokensService
+  ): Promise<number> {
+    try {
+      // Generate message content
+      const message = this.generateVolatileTokensMessage(result);
+
+      logger.info(
+        `📱 Posting volatile tokens to Telegram channel ${this.channelId}`
+      );
+
+      let messageId: number;
+
+      // Post with image
+      if (result.imagePath && fs.existsSync(result.imagePath)) {
+        try {
+          logger.info(
+            `📷 Uploading volatile tokens chart to Telegram: ${result.imagePath}`
+          );
+          const telegramResult = await this.bot.sendPhoto(
+            this.channelId,
+            result.imagePath,
+            {
+              caption: message,
+              parse_mode: "HTML",
+            }
+          );
+          messageId = telegramResult.message_id;
+          logger.info(
+            `✅ Telegram volatile tokens chart posted with message ID: ${messageId}`
+          );
+        } catch (uploadError) {
+          logger.warn(
+            `⚠️ Failed to upload chart, posting text only:`,
+            uploadError
+          );
+          const telegramResult = await this.bot.sendMessage(
+            this.channelId,
+            message,
+            {
+              parse_mode: "HTML",
+              disable_web_page_preview: false,
+            }
+          );
+          messageId = telegramResult.message_id;
+        }
+      } else {
+        // Post text-only message
+        const telegramResult = await this.bot.sendMessage(
+          this.channelId,
+          message,
+          {
+            parse_mode: "HTML",
+            disable_web_page_preview: false,
+          }
+        );
+        messageId = telegramResult.message_id;
+        logger.info(
+          `✅ Telegram volatile tokens message posted with ID: ${messageId}`
+        );
+      }
+
+      logger.info(`✅ Volatile tokens posted successfully to Telegram`);
+      return messageId;
+    } catch (error) {
+      if (error instanceof Error) {
+        logAPIError("Telegram Volatile Tokens Post", error);
+        throw new TelegramAPIError(
+          `Failed to post volatile tokens to Telegram: ${error.message}`
+        );
+      }
+      throw new TelegramAPIError(
+        `Unexpected error posting volatile tokens to Telegram: ${error}`
+      );
+    }
+  }
+
+  /**
    * Generate formatted message content for Telegram
    * Uses HTML formatting for Telegram
    * @param surge The detected surge
@@ -200,7 +280,10 @@ export class TelegramBotService {
 
     // Direction indicators
     const directionEmoji = surge.direction === "down" ? "📉" : "📈";
-    const alertType = getSurgeTypeDetailed(percentageFormatted, surge.direction);
+    const alertType = getSurgeTypeDetailed(
+      percentageFormatted,
+      surge.direction
+    );
     const rarityIndicator =
       significance === "high"
         ? "🔥 RARE "
@@ -300,6 +383,51 @@ export class TelegramBotService {
     // Add footer
     message += `\n⚠️ NFA • DYOR\n`;
     message += `\n#Web3 #Crypto #Gains #DeFi`;
+
+    return message;
+  }
+
+  /**
+   * Generate formatted message for volatile tokens
+   */
+  private generateVolatileTokensMessage(result: any): string {
+    let message = `<b>🔥 Most Volatile Tokens This Week</b>\n\n`;
+    message += `<i>Highest Surge Activity • ${result.period.start.toLocaleDateString()} - ${result.period.end.toLocaleDateString()}</i>\n\n`;
+
+    // List tokens
+    result.tokens.slice(0, 10).forEach((token: any, index: number) => {
+      const rank = index + 1;
+      const rankEmoji =
+        rank === 1 ? "🥇" : rank === 2 ? "🥈" : rank === 3 ? "🥉" : `${rank}.`;
+
+      // Format market cap
+      const mcapFormatted = `$${(token.lastMarketCap / 1_000_000_000).toFixed(1)}B`;
+
+      // Format price
+      const priceFormatted =
+        token.lastPrice < 1
+          ? `$${token.lastPrice.toFixed(6)}`
+          : token.lastPrice < 100
+            ? `$${token.lastPrice.toFixed(4)}`
+            : `$${token.lastPrice.toFixed(2)}`;
+
+      // Surge direction indicators
+      const upArrow =
+        token.surgeCount.up > 0 ? `📈 ${token.surgeCount.up}↑` : "";
+      const downArrow =
+        token.surgeCount.down > 0 ? `📉 ${token.surgeCount.down}↓` : "";
+      const surgeIndicators = [upArrow, downArrow].filter(Boolean).join(" ");
+
+      message += `${rankEmoji} <b>${token.name}</b> ($${token.symbol})\n`;
+      message += `   💰 ${priceFormatted} • 💎 ${mcapFormatted}\n`;
+      message += `   🔥 <b>${token.totalSurges} surges</b> ${surgeIndicators}\n`;
+      message += `   📊 Avg: ${token.avgSurgePercentage.toFixed(1)}% • Max: ${token.maxSurgePercentage.toFixed(1)}%\n`;
+      message += `   ⚡ Volatility Score: ${token.volatilityScore.toFixed(0)}\n\n`;
+    });
+
+    // Add footer
+    message += `\n⚠️ High volatility = High risk. DYOR!\n`;
+    message += `\n#Crypto #Volatility #Trading #DeFi`;
 
     return message;
   }

@@ -1716,6 +1716,183 @@ export class BotOrchestrator {
   }
 
   /**
+   * Post weekly volatile tokens (most volatile tokens from surge data)
+   */
+  public async postWeeklyVolatileTokens(): Promise<string | undefined> {
+    try {
+      const { weeklyVolatileTokensService } = await import(
+        "../services/weeklyVolatileTokensService"
+      );
+      const { TwitterApi } = await import("twitter-api-v2");
+      const { config: twitterConfig } = await import("../config");
+
+      if (
+        !twitterConfig.twitter.accessToken ||
+        !twitterConfig.twitter.consumerKey
+      ) {
+        logger.warn(
+          "⚠️ Twitter is not configured, skipping volatile tokens post"
+        );
+        return undefined;
+      }
+
+      // Generate the weekly volatile tokens post
+      const result =
+        await weeklyVolatileTokensService.generateWeeklyVolatileTokensPost();
+
+      // Create Twitter client
+      const twitterClient = new TwitterApi({
+        appKey: twitterConfig.twitter.consumerKey,
+        appSecret: twitterConfig.twitter.consumerSecret,
+        accessToken: twitterConfig.twitter.accessToken,
+        accessSecret: twitterConfig.twitter.accessSecret,
+      });
+
+      // Prepare tweet options
+      const tweetOptions: any = { text: result.tweetText };
+
+      // Upload image if available
+      if (result.imagePath) {
+        const fs = require("fs");
+        if (fs.existsSync(result.imagePath)) {
+          logger.info(
+            `📷 Uploading volatile tokens chart: ${result.imagePath}`
+          );
+          const mediaId = await twitterClient.v1.uploadMedia(result.imagePath);
+          tweetOptions.media = { media_ids: [mediaId] };
+          logger.info(`✅ Chart uploaded with media ID: ${mediaId}`);
+        }
+      }
+
+      // Post the tweet
+      const finalResult = await twitterClient.v2.tweet(tweetOptions);
+
+      // Record the tweet in state management
+      await stateManager.incrementTweetCount();
+
+      logger.info(
+        `✅ Weekly volatile tokens posted successfully to Twitter! Tweet ID: ${finalResult.data?.id}`
+      );
+      logger.info(
+        `📊 Featured ${result.tokens.length} tokens with avg volatility score: ${(
+          result.tokens.reduce((sum, t) => sum + t.volatilityScore, 0) /
+          result.tokens.length
+        ).toFixed(0)}`
+      );
+
+      // Post to Telegram if enabled
+      let telegramMessageId: number | undefined;
+      if (twitterConfig.telegram.enabled) {
+        try {
+          logger.info(`📱 Posting volatile tokens to Telegram channel...`);
+          telegramMessageId = await telegramBot.postVolatileTokens(result);
+          logger.info(
+            `✅ Volatile tokens posted to Telegram successfully (Message ID: ${telegramMessageId})`
+          );
+        } catch (telegramError) {
+          logger.warn(
+            `⚠️ Failed to post volatile tokens to Telegram:`,
+            telegramError
+          );
+        }
+      }
+
+      // Save to database if enabled
+      if (twitterConfig.mongodb.enabled) {
+        try {
+          await postDatabase.saveVolatileTokensPost(
+            result.tokens,
+            result.tweetText,
+            finalResult.data?.id,
+            telegramMessageId,
+            result.imagePath,
+            twitterConfig.referral.enabled
+          );
+        } catch (dbError) {
+          logger.warn(
+            `⚠️ Failed to save volatile tokens to database:`,
+            dbError
+          );
+        }
+      }
+
+      return finalResult.data?.id;
+    } catch (error) {
+      logger.error("Failed to post weekly volatile tokens:", error);
+
+      if (
+        error &&
+        typeof error === "object" &&
+        "code" in error &&
+        error.code === 429
+      ) {
+        logger.warn(
+          "⚠️ Rate limit reached for volatile tokens post. Will try again later."
+        );
+        return undefined;
+      }
+
+      throw error;
+    }
+  }
+
+  /**
+   * Post weekly volatile tokens to Telegram only
+   */
+  public async postWeeklyVolatileTokensToTelegram(): Promise<
+    number | undefined
+  > {
+    try {
+      if (!config.telegram.enabled) {
+        logger.warn("⚠️ Telegram is disabled, skipping volatile tokens post");
+        return undefined;
+      }
+
+      const { weeklyVolatileTokensService } = await import(
+        "../services/weeklyVolatileTokensService"
+      );
+
+      // Generate the weekly volatile tokens post
+      const result =
+        await weeklyVolatileTokensService.generateWeeklyVolatileTokensPost();
+
+      // Post to Telegram
+      const messageId = await telegramBot.postVolatileTokens(result);
+
+      logger.info(
+        `✅ Weekly volatile tokens posted to Telegram! Message ID: ${messageId}`
+      );
+      logger.info(
+        `📊 Featured ${result.tokens.length} tokens with total ${result.tokens.reduce((sum, t) => sum + t.totalSurges, 0)} surges`
+      );
+
+      // Save to database if enabled
+      if (config.mongodb.enabled) {
+        try {
+          await postDatabase.saveVolatileTokensPost(
+            result.tokens,
+            result.tweetText,
+            undefined,
+            messageId,
+            result.imagePath,
+            config.referral.enabled
+          );
+        } catch (dbError) {
+          logger.warn(
+            `⚠️ Failed to save volatile tokens to database:`,
+            dbError
+          );
+        }
+      }
+
+      return messageId;
+    } catch (error) {
+      logger.error("Failed to post weekly volatile tokens to Telegram:", error);
+      throw error;
+    }
+  }
+
+  /**
    * Generate a preview of what will be posted (with stat card)
    */
   public async generatePreview(

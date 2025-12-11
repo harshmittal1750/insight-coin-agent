@@ -9,7 +9,7 @@ const PostRecordSchema = new Schema<PostRecord>(
   {
     postType: {
       type: String,
-      enum: ["surge", "feature", "weekly_hot", "manual"],
+      enum: ["surge", "feature", "weekly_hot", "volatile_tokens", "manual"],
       required: true,
       index: true,
     },

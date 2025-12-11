@@ -265,6 +265,84 @@ class PostDatabaseService {
   }
 
   /**
+   * Save a volatile tokens post to the database
+   */
+  public async saveVolatileTokensPost(
+    tokens: any[], // VolatileToken[] from weeklyVolatileTokensService
+    tweetText: string,
+    twitterId?: string,
+    telegramMessageId?: number,
+    imagePath?: string,
+    referralLinkIncluded: boolean = false
+  ): Promise<string | null> {
+    try {
+      if (!databaseService.isDbConnected()) {
+        logger.warn("⚠️ Database not connected, skipping post save");
+        return null;
+      }
+
+      const platform = twitterId && telegramMessageId
+        ? "both"
+        : twitterId
+          ? "twitter"
+          : "telegram";
+
+      // Use the most volatile token as the main token
+      const topToken = tokens[0];
+      if (!topToken) {
+        logger.warn("⚠️ No tokens in volatile post");
+        return null;
+      }
+
+      const postData: any = {
+        postType: "volatile_tokens",
+        platform,
+
+        tokenSymbol: topToken.symbol,
+        tokenName: topToken.name,
+        tokenId: topToken.tokenId || topToken.symbol.toLowerCase(),
+
+        price: topToken.lastPrice,
+        marketCap: topToken.lastMarketCap,
+        volume24h: 0, // Not available
+
+        significance: "high",
+
+        content: `Volatile Tokens: ${tokens.map((t) => t.symbol).join(", ")}`,
+        analysis: {
+          summary: `Top ${tokens.length} most volatile tokens this week`,
+          keyPoints: tokens.map(
+            (t) => `${t.symbol}: ${t.totalSurges} surges, ${t.avgSurgePercentage.toFixed(1)}% avg`
+          ),
+        },
+
+        hasImage: !!imagePath,
+        referralLinkIncluded,
+
+        timestamp: new Date(),
+        postedAt: new Date(),
+
+        status: "posted",
+      };
+
+      if (twitterId) postData.twitterId = twitterId;
+      if (telegramMessageId) postData.telegramMessageId = telegramMessageId;
+      if (imagePath) postData.imagePath = imagePath;
+      if (topToken.network) postData.network = topToken.network;
+
+      const post = await PostModel.create(postData);
+      logger.info(`💾 Saved volatile tokens post to database: ${post._id}`);
+
+      await this.updateDailyAnalytics(postData);
+
+      return post._id!.toString();
+    } catch (error) {
+      logger.error("❌ Failed to save volatile tokens post to database:", error);
+      return null;
+    }
+  }
+
+  /**
    * Update token history
    */
   private async updateTokenHistory(
