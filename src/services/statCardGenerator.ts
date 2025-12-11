@@ -9,6 +9,7 @@ import {
   getNetworkEmoji,
   getNetworkDisplayName,
   getEnhancedTokenInfo,
+  getSurgeTypeDetailed,
 } from "../utils/tokenUtils";
 
 export interface StatCardOptions {
@@ -245,7 +246,10 @@ export class StatCardGenerator {
     const centerY = 200;
     const isUp = surge.direction === "up";
     const alertColor = isUp ? this.successColor : this.dangerColor;
-    const alertText = isUp ? "SURGE DETECTED" : "CRASH ALERT";
+    const alertText = getSurgeTypeDetailed(
+      surge.surgePercentage,
+      surge.direction
+    );
     const emoji = isUp ? "↗" : "↘"; // Use simple arrows instead of emoji
 
     // Draw alert type with arrow

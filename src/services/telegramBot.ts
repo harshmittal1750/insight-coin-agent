@@ -11,6 +11,7 @@ import {
   formatMarketCap,
   shortenAddress,
   isLikelyMemecoin,
+  getSurgeTypeDetailed,
 } from "../utils/tokenUtils";
 import * as fs from "fs";
 import { WeeklyHotProjectsResult } from "./weeklyHotProjectsService";
@@ -199,8 +200,7 @@ export class TelegramBotService {
 
     // Direction indicators
     const directionEmoji = surge.direction === "down" ? "📉" : "📈";
-    const alertType =
-      surge.direction === "down" ? "CRASH ALERT" : "SURGE DETECTED";
+    const alertType = getSurgeTypeDetailed(percentageFormatted, surge.direction);
     const rarityIndicator =
       significance === "high"
         ? "🔥 RARE "
@@ -238,6 +238,11 @@ export class TelegramBotService {
       if (platformInfo) {
         message += `\n🔗 <a href="${platformInfo.url}">${platformInfo.tag}</a>\n`;
       }
+    }
+
+    // Add referral link if enabled
+    if (config.referral.enabled) {
+      message += `\nStart trading on ${config.referral.username} with <a href="${config.referral.link}">${config.referral.platform}</a>\n`;
     }
 
     // Add analysis snippet

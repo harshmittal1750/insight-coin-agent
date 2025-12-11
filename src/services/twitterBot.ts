@@ -17,6 +17,7 @@ import {
   shortenAddress,
   isLikelyMemecoin,
   getTokenQualityScore,
+  getSurgeTypeDetailed,
 } from "../utils/tokenUtils";
 
 export class TwitterBot {
@@ -108,7 +109,6 @@ export class TwitterBot {
       throw new TwitterAPIError(`Unexpected error posting tweet: ${error}`);
     }
   }
-
   /**
    * Generate high-quality, engaging tweet content that users will love to read and follow
    * @param surge The detected surge
@@ -133,8 +133,7 @@ export class TwitterBot {
 
     // Enhanced direction indicators with rarity emphasis
     const directionEmoji = surge.direction === "down" ? "📉" : "📈";
-    const alertType =
-      surge.direction === "down" ? "CRASH ALERT" : "SURGE DETECTED";
+    const alertType = getSurgeTypeDetailed(percentageFormatted, surge.direction);
     const rarityIndicator =
       significance === "high"
         ? "🔥 RARE "
@@ -208,6 +207,12 @@ export class TwitterBot {
       }
     }
 
+    // Add referral link if enabled
+    let referralLink = "";
+    if (config.referral.enabled) {
+      referralLink = `\nStart trading on ${config.referral.username} with ${config.referral.link}\n`;
+    }
+
     // Add high-quality analysis snippet that users will find valuable
     let analysisSnippet = "";
     if (analysis.summary && analysis.summary.length > 0) {
@@ -235,13 +240,13 @@ export class TwitterBot {
 
     // Build the final tweet with priority ordering
     const potentialFooter =
-      analysisSnippet + tradingLink + disclaimer + hashtagString;
+      analysisSnippet + tradingLink + referralLink + disclaimer + hashtagString;
 
     // Check if everything fits
     if (content.length + potentialFooter.length <= this.maxTweetLength) {
       content += potentialFooter;
     } else {
-      // Priority: analysis snippet > trading link > hashtags > disclaimer
+      // Priority: analysis snippet > trading link > referral link > hashtags > disclaimer
       let remainingSpace =
         this.maxTweetLength - content.length - disclaimer.length - 10;
 
@@ -255,6 +260,12 @@ export class TwitterBot {
       if (tradingLink && tradingLink.length <= remainingSpace) {
         content += tradingLink;
         remainingSpace -= tradingLink.length;
+      }
+
+      // Add referral link if it fits
+      if (referralLink && referralLink.length <= remainingSpace) {
+        content += referralLink;
+        remainingSpace -= referralLink.length;
       }
 
       // Add hashtags if they fit

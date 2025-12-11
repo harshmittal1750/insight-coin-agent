@@ -230,6 +230,12 @@ export interface Config {
     uri: string;
     enabled: boolean;
   };
+  referral: {
+    enabled: boolean;
+    platform: string;
+    username: string;
+    link: string;
+  };
   surgeDetection: {
     duplicatePreventionHours: number;
   };

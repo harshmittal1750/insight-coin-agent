@@ -53,6 +53,12 @@ export class ConfigManager {
         uri: process.env.MONGODB_URI || "",
         enabled: process.env.MONGODB_ENABLED === "true",
       },
+      referral: {
+        enabled: process.env.REFERRAL_ENABLED === "true",
+        platform: process.env.REFERRAL_PLATFORM || "Lighter",
+        username: process.env.REFERRAL_USERNAME || "@Lighter_xyz",
+        link: process.env.REFERRAL_LINK || "http://app.lighter.xyz/?referral=52369DSE",
+      },
       surgeDetection: {
         duplicatePreventionHours: parseInt(
           process.env.DUPLICATE_PREVENTION_HOURS || "2"

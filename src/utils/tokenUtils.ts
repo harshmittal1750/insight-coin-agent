@@ -402,3 +402,78 @@ export function prioritizeTokensForTweets(tokens: PriceData[]): PriceData[] {
     .sort((a, b) => b.qualityScore - a.qualityScore)
     .map((item) => item.token);
 }
+
+/**
+ * Surge type thresholds for classification
+ */
+const SURGE_THRESHOLDS = {
+  down: {
+    sharp: 10, // >= 10% drop
+    moderate: 4, // > 4% drop
+  },
+  up: {
+    extreme: 30, // > 30% pump
+    high: 10, // >= 10% pump
+  },
+} as const;
+
+/**
+ * Surge alert messages
+ */
+const SURGE_ALERTS = {
+  down: {
+    sharp: "SHARP DROP ALERT!",
+    moderate: "DROP ALERT",
+    default: "DROP ALERT",
+  },
+  up: {
+    extreme: "GREAT SURGE DETECTED",
+    high: "SURGE DETECTED!",
+    default: "SURGE DETECTED",
+  },
+} as const;
+
+/**
+ * Get detailed surge type description based on percentage and direction
+ * Provides contextual alert messages based on the magnitude of price movement
+ *
+ * @param percent - Percentage change as string or number
+ * @param direction - Direction of surge ("up" or "down")
+ * @returns Descriptive alert type string
+ *
+ * @example
+ * getSurgeTypeDetailed("15.5", "up") // Returns "SURGE DETECTED!"
+ * getSurgeTypeDetailed("35", "up")   // Returns "GREAT SURGE DETECTED"
+ * getSurgeTypeDetailed("12", "down") // Returns "SHARP DROP ALERT!"
+ */
+export function getSurgeTypeDetailed(
+  percent: string | number,
+  direction: "up" | "down"
+): string {
+  const percentValue = Math.abs(
+    typeof percent === "string" ? parseFloat(percent) : percent
+  );
+
+  // Handle invalid input
+  if (isNaN(percentValue)) {
+    return direction === "down"
+      ? SURGE_ALERTS.down.default
+      : SURGE_ALERTS.up.default;
+  }
+
+  if (direction === "down") {
+    if (percentValue >= SURGE_THRESHOLDS.down.sharp) {
+      return SURGE_ALERTS.down.sharp;
+    } else if (percentValue > SURGE_THRESHOLDS.down.moderate) {
+      return SURGE_ALERTS.down.moderate;
+    }
+    return SURGE_ALERTS.down.default;
+  } else {
+    if (percentValue > SURGE_THRESHOLDS.up.extreme) {
+      return SURGE_ALERTS.up.extreme;
+    } else if (percentValue >= SURGE_THRESHOLDS.up.high) {
+      return SURGE_ALERTS.up.high;
+    }
+    return SURGE_ALERTS.up.default;
+  }
+}
