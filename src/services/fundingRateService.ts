@@ -4,9 +4,11 @@ import axios from "axios";
 export interface FundingRateSource {
   source: string;
   funding_rate: string;
+  funding_rate_decimal?: string;
   funding_interval_s: number;
-  mark_price: string;
-  volume_24h: string;
+  annualized_funding_rate?: string;
+  mark_price?: string;
+  volume_24h?: string;
 }
 
 export interface FundingRateData {
@@ -82,12 +84,27 @@ export class FundingRateService {
   }
 
   /**
-   * Calculate annual funding rate from funding rate and interval
+   * Parse annualized funding rate from the API response
+   * @param annualizedFundingRate Annualized funding rate as a percentage string (e.g., "-976.95%")
+   * @returns Annualized funding rate as a number
+   */
+  public parseAnnualizedFundingRate(annualizedFundingRate: string): number {
+    // Remove the "%" symbol if present
+    const cleanedRate = annualizedFundingRate.replace("%", "").trim();
+    const rate = parseFloat(cleanedRate);
+    if (isNaN(rate)) {
+      throw new Error("Invalid annualized funding rate");
+    }
+    return rate;
+  }
+
+  /**
+   * Calculate annual funding rate from funding rate and interval (fallback for old API)
    * @param fundingRate Funding rate as a percentage (e.g., "-7.846567" for -7.846567%)
    * @param fundingIntervalSeconds Funding interval in seconds
    * @returns Annual funding rate as a percentage
    */
-  public calculateAnnualFundingRate(
+  private calculateAnnualFundingRate(
     fundingRate: string,
     fundingIntervalSeconds: number
   ): number {
@@ -121,8 +138,8 @@ export class FundingRateService {
 
     // Sort by volume (descending) to get the most liquid source
     const sortedSources = [...fundingData.sources].sort((a, b) => {
-      const volumeA = parseFloat(a.volume_24h) || 0;
-      const volumeB = parseFloat(b.volume_24h) || 0;
+      const volumeA = a.volume_24h ? parseFloat(a.volume_24h) : 0;
+      const volumeB = b.volume_24h ? parseFloat(b.volume_24h) : 0;
       return volumeB - volumeA;
     });
 
@@ -148,21 +165,36 @@ export class FundingRateService {
         return null;
       }
 
-      const annualRate = this.calculateAnnualFundingRate(
-        bestSource.funding_rate,
-        bestSource.funding_interval_s
-      );
+      // Use the annualized funding rate from API if available, otherwise calculate it
+      let annualRate: number;
+      if (bestSource.annualized_funding_rate) {
+        annualRate = this.parseAnnualizedFundingRate(
+          bestSource.annualized_funding_rate
+        );
+        logger.info(
+          `✅ Using API-provided annualized funding rate for ${ticker}: ${annualRate.toFixed(2)}%`
+        );
+      } else {
+        // Fallback to calculation for backward compatibility
+        annualRate = this.calculateAnnualFundingRate(
+          bestSource.funding_rate,
+          bestSource.funding_interval_s
+        );
+        logger.info(
+          `ℹ️ Calculated annualized funding rate for ${ticker}: ${annualRate.toFixed(2)}%`
+        );
+      }
 
       return {
         annualRate,
         fundingRate: parseFloat(bestSource.funding_rate),
         fundingInterval: bestSource.funding_interval_s,
         source: bestSource.source,
-        markPrice: bestSource.mark_price,
+        markPrice: bestSource.mark_price || "N/A",
       };
     } catch (error) {
       logger.warn(
-        `⚠️ Failed to calculate annual funding rate for ${ticker}:`,
+        `⚠️ Failed to get annual funding rate for ${ticker}:`,
         error
       );
       return null;
