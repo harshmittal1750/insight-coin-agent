@@ -15,6 +15,7 @@ import {
 } from "../utils/tokenUtils";
 import * as fs from "fs";
 import { WeeklyHotProjectsResult } from "./weeklyHotProjectsService";
+import { fundingRateService } from "./fundingRateService";
 
 export class TelegramBotService {
   private readonly bot: TelegramBot;
@@ -40,7 +41,7 @@ export class TelegramBotService {
   ): Promise<number> {
     try {
       // Generate message content
-      const message = this.generateMessageContent(surge, analysis);
+      const message = await this.generateMessageContent(surge, analysis);
 
       logger.info(
         `📱 Posting Telegram alert for ${surge.token.symbol} to channel ${this.channelId}`
@@ -263,10 +264,10 @@ export class TelegramBotService {
    * @param analysis AI analysis of the surge
    * @returns Formatted message string
    */
-  private generateMessageContent(
+  private async generateMessageContent(
     surge: SurgeDetection,
     analysis: AIAnalysis
-  ): string {
+  ): Promise<string> {
     const { token, surgePercentage, timeframe, significance } = surge;
 
     // Get enhanced token information
@@ -277,6 +278,30 @@ export class TelegramBotService {
     const priceFormatted = formatPrice(token.current_price);
     const percentageFormatted = surgePercentage.toFixed(2);
     const mcapFormatted = formatMarketCap(token.market_cap);
+
+    // Fetch funding rate data for the token
+    let fundingRateInfo = "";
+    try {
+      const annualFunding = await fundingRateService.getAnnualFundingRate(
+        token.symbol
+      );
+      if (annualFunding) {
+        const sign = annualFunding.annualRate >= 0 ? "+" : "";
+        const rateFormatted = Math.abs(annualFunding.annualRate).toFixed(1);
+        const emoji = annualFunding.annualRate >= 0 ? "📈" : "📉";
+        const interpretation =
+          annualFunding.annualRate >= 0 ? "Longs paying" : "Shorts paying";
+        fundingRateInfo = `\n${emoji} Annual Funding: <b>${sign}${rateFormatted}%</b> (${interpretation})`;
+        logger.info(
+          `✅ Added funding rate to Telegram message: ${annualFunding.annualRate.toFixed(1)}% annual for ${token.symbol}`
+        );
+      }
+    } catch (error) {
+      logger.warn(
+        `⚠️ Failed to fetch funding rate for ${token.symbol}, continuing without it:`,
+        error
+      );
+    }
 
     // Direction indicators
     const directionEmoji = surge.direction === "down" ? "📉" : "📈";
@@ -297,6 +322,11 @@ export class TelegramBotService {
     message += `${directionEmoji} <b>${surge.direction === "down" ? "" : "+"}${percentageFormatted}%</b> in ${timeframe}\n`;
     message += `💰 Price: $${priceFormatted}\n`;
     message += `💎 Market Cap: ${mcapFormatted}\n`;
+
+    // Add funding rate information if available
+    if (fundingRateInfo) {
+      message += fundingRateInfo;
+    }
 
     // Add network information
     if (enhancedInfo?.network) {

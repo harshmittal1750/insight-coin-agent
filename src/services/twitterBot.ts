@@ -19,6 +19,7 @@ import {
   getTokenQualityScore,
   getSurgeTypeDetailed,
 } from "../utils/tokenUtils";
+import { fundingRateService } from "./fundingRateService";
 
 export class TwitterBot {
   private readonly twitterClient: TwitterApi;
@@ -131,6 +132,25 @@ export class TwitterBot {
     const percentageFormatted = surgePercentage.toFixed(2);
     const mcapFormatted = formatMarketCap(token.market_cap);
 
+    // Fetch funding rate data for the token
+    let fundingRateInfo = "";
+    try {
+      const annualFunding = await fundingRateService.getAnnualFundingRate(
+        token.symbol
+      );
+      if (annualFunding) {
+        fundingRateInfo = `\n${fundingRateService.formatForTweet(annualFunding)}`;
+        logger.info(
+          `✅ Added funding rate to tweet: ${annualFunding.annualRate.toFixed(1)}% annual for ${token.symbol}`
+        );
+      }
+    } catch (error) {
+      logger.warn(
+        `⚠️ Failed to fetch funding rate for ${token.symbol}, continuing without it:`,
+        error
+      );
+    }
+
     // Enhanced direction indicators with rarity emphasis
     const directionEmoji = surge.direction === "down" ? "📉" : "📈";
     const alertType = getSurgeTypeDetailed(percentageFormatted, surge.direction);
@@ -147,6 +167,11 @@ export class TwitterBot {
     content += `${directionEmoji} ${surge.direction === "down" ? "" : "+"}${percentageFormatted}% in ${timeframe}\n`;
     content += `💰 $${priceFormatted}\n`;
     content += `💎 MCap: ${mcapFormatted}\n`;
+
+    // Add funding rate information if available
+    if (fundingRateInfo) {
+      content += fundingRateInfo;
+    }
 
     // Add network information with enhanced context
     if (enhancedInfo?.network) {
