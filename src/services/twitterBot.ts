@@ -39,14 +39,12 @@ export class TwitterBot {
    * @param surge The detected surge
    * @param analysis AI analysis of the surge
    * @param imagePath Optional path to image to include with tweet
-   * @param enhancedData Optional enhanced token data with network/contract info (deprecated - now auto-detected)
    * @returns Tweet ID if successful
    */
   public async postSurgeTweet(
     surge: SurgeDetection,
     analysis: AIAnalysis,
-    imagePath?: string,
-    enhancedData?: any
+    imagePath?: string
   ): Promise<string> {
     try {
       const tweetData = await this.generateHighQualityTweetContent(
@@ -309,43 +307,6 @@ export class TwitterBot {
       surge,
       analysis,
     };
-  }
-
-  /**
-   * Generate relevant hashtags for the tweet
-   * @param symbol Token symbol
-   * @param significance Surge significance level
-   * @param sentiment Analysis sentiment
-   * @returns Array of hashtags
-   */
-  private generateHashtags(
-    symbol: string,
-    significance: string,
-    sentiment: string
-  ): string[] {
-    const hashtags = ["#Crypto", "#PriceSurge"];
-
-    // Add token-specific hashtag
-    hashtags.push(`#${symbol}`);
-
-    // Add significance-based hashtags
-    if (significance === "high") {
-      hashtags.push("#BreakingOut");
-    } else if (significance === "medium") {
-      hashtags.push("#TradingAlert");
-    }
-
-    // Add sentiment-based hashtags
-    if (sentiment === "bullish") {
-      hashtags.push("#Bullish");
-    } else if (sentiment === "bearish") {
-      hashtags.push("#Bearish");
-    }
-
-    // Add generic trading hashtags
-    hashtags.push("#Trading", "#CryptoAlert");
-
-    return hashtags;
   }
 
   /**

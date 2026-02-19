@@ -40,11 +40,6 @@
         "twitter-api-v2": "^1.15.2",
         "winston": "^3.11.0"
     },
-    "optionalDependencies": {
-        "chart.js": "^3.9.1",
-        "chartjs-adapter-date-fns": "^2.0.1",
-        "chartjs-node-canvas": "^4.1.6"
-    },
     "devDependencies": {
         "@types/express": "^4.17.21",
         "@types/jest": "^29.5.8",

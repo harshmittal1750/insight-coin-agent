@@ -1,16 +1,5 @@
 // Core data types for the crypto surge detection bot
 
-export interface CryptoPrice {
-  symbol: string;
-  name: string;
-  current_price: number;
-  price_change_percentage_1h_in_currency?: number;
-  price_change_percentage_24h_in_currency?: number;
-  total_volume: number;
-  market_cap: number;
-  last_updated: string;
-}
-
 export interface PriceData {
   id: string;
   symbol: string;

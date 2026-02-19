@@ -80,37 +80,21 @@ export class SurgeDetector {
     timeframe: "10min" | "30min" | "1hour",
     priceChange: number
   ): SurgeDetection | null {
-    // Check if this is a CoinGecko token (established tokens without underscores in ID)
-    const isCoinGeckoToken = !token.id.includes("_");
-
-    // Use different thresholds for CoinGecko vs DEX tokens
-    let positiveThreshold: number;
-    let negativeThreshold: number;
-
-    if (isCoinGeckoToken) {
-      // Lower thresholds for established CoinGecko tokens
-      positiveThreshold =
-        timeframe === "1hour" ? 5 : timeframe === "30min" ? 3 : 2;
-      negativeThreshold =
-        timeframe === "1hour" ? -5 : timeframe === "30min" ? -3 : -2;
-    } else {
-      // Higher thresholds for DEX tokens (original values)
-      positiveThreshold = this.positiveThresholds[timeframe];
-      negativeThreshold = this.negativeThresholds[timeframe];
-    }
-
+    // Minimum threshold of 10% for all markets (both positive and negative)
+    const MINIMUM_SURGE_THRESHOLD = 10;
+    
     let direction: "up" | "down" | null = null;
-    let threshold = 0;
+    let threshold = MINIMUM_SURGE_THRESHOLD;
 
-    // Check for positive surge (price increase)
-    if (priceChange >= positiveThreshold) {
+    // Check for positive surge (price increase > 10%)
+    if (priceChange >= MINIMUM_SURGE_THRESHOLD) {
       direction = "up";
-      threshold = positiveThreshold;
+      threshold = MINIMUM_SURGE_THRESHOLD;
     }
-    // Check for negative surge (price decrease/crash)
-    else if (priceChange <= negativeThreshold) {
+    // Check for negative surge (price decrease/crash < -10%)
+    else if (priceChange <= -MINIMUM_SURGE_THRESHOLD) {
       direction = "down";
-      threshold = Math.abs(negativeThreshold); // Convert to positive for calculations
+      threshold = MINIMUM_SURGE_THRESHOLD;
     }
 
     // No significant surge detected

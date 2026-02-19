@@ -53,9 +53,6 @@ export class BotOrchestrator {
       // Auto-cleanup old state on startup to prevent stale duplicates
       await this.performStartupCleanup();
 
-      // Test API connections (temporarily disabled due to Twitter rate limits)
-      // await this.testConnections();
-
       logger.info("Bot initialization completed successfully");
     } catch (error) {
       logger.error("Failed to initialize bot:", error);
@@ -652,12 +649,10 @@ export class BotOrchestrator {
 
         // Post tweet with stat card
         try {
-          const enhancedToken = this.tryGetEnhancedTokenData(surge.token);
           const tweetId = await twitterBot.postSurgeTweet(
             surge,
             analysis,
-            statCardPath, // Include stat card image
-            enhancedToken
+            statCardPath // Include stat card image
           );
 
           logger.info(
@@ -992,12 +987,9 @@ export class BotOrchestrator {
         if (options.testMode) {
           this.logTestTweet(targetSurge, analysis);
         } else {
-          const enhancedToken = this.tryGetEnhancedTokenData(targetSurge.token);
           const tweetId = await twitterBot.postSurgeTweet(
             targetSurge,
-            analysis,
-            undefined,
-            enhancedToken
+            analysis
           );
           await stateManager.recordProcessedSurge(
             targetSurge.token.symbol,
@@ -1025,12 +1017,9 @@ export class BotOrchestrator {
           this.logTestTweet(targetSurge, enhancedAnalysis);
         } else {
           // Post enhanced single tweet instead of thread (threads disabled for now)
-          const enhancedToken = this.tryGetEnhancedTokenData(targetSurge.token);
           const tweetId = await twitterBot.postSurgeTweet(
             targetSurge,
-            enhancedAnalysis,
-            undefined, // No image for now
-            enhancedToken
+            enhancedAnalysis
           );
 
           await stateManager.recordProcessedSurge(
@@ -1072,32 +1061,6 @@ export class BotOrchestrator {
     console.log(content);
     logger.info("─".repeat(50));
     logger.info(`📊 Analysis: ${JSON.stringify(analysis, null, 2)}`);
-  }
-
-  /**
-   * Test mode - log what thread would be posted (currently disabled)
-   */
-  private logTestThread(
-    surge: SurgeDetection,
-    analysis: any,
-    tier: string
-  ): void {
-    logger.info(
-      `\n🧪 TEST MODE - Would post this ${tier.toUpperCase()} thread:`
-    );
-    logger.info("─".repeat(50));
-
-    analysis.threadContent.forEach((tweet: string, index: number) => {
-      console.log(`🧵 ${index + 1}/${analysis.threadContent.length} ${tweet}`);
-      console.log("");
-    });
-
-    logger.info("─".repeat(50));
-    logger.info(`📊 Technical Analysis:`);
-    console.log(JSON.stringify(analysis.technicalAnalysis, null, 2));
-
-    logger.info(`🔗 On-Chain Metrics:`);
-    console.log(JSON.stringify(analysis.onChainMetrics, null, 2));
   }
 
   /**
@@ -1184,64 +1147,6 @@ export class BotOrchestrator {
     } catch (error) {
       logger.warn("Startup cleanup failed, continuing anyway:", error);
     }
-  }
-
-  /**
-   * Test all API connections
-   */
-  private async testConnections(): Promise<void> {
-    logger.info("Testing API connections...");
-
-    // Test Twitter connection
-    const twitterOk = await twitterBot.testConnection();
-    if (!twitterOk) {
-      throw new Error("Twitter API connection failed");
-    }
-
-    // Test crypto API by fetching a small amount of data
-    try {
-      const testResult = await enhancedPriceFetcher.getEnhancedTokenData({
-        networks: ["eth"],
-        maxTokensPerNetwork: 5,
-      });
-      if (testResult.tokens.length > 0) {
-        logger.info("Enhanced Crypto API connection successful");
-      } else {
-        throw new Error("No tokens returned from API test");
-      }
-    } catch (error) {
-      throw new Error(`Enhanced Crypto API connection failed: ${error}`);
-    }
-
-    // Test OpenAI by analyzing a dummy surge
-    try {
-      const dummySurge: SurgeDetection = {
-        token: {
-          id: "bitcoin",
-          symbol: "BTC",
-          name: "Bitcoin",
-          current_price: 50000,
-          price_change_1h: 5,
-          price_change_24h: 10,
-          volume_24h: 1000000000,
-          market_cap: 1000000000000,
-          last_updated: new Date(),
-        },
-        surgePercentage: 5,
-        direction: "up",
-        timeframe: "1hour",
-        volumeIncrease: 1.5,
-        timestamp: new Date(),
-        significance: "medium",
-      };
-
-      await aiAnalyzer.analyzeSurge(dummySurge);
-      logger.info("OpenAI API connection successful");
-    } catch (error) {
-      logger.warn("OpenAI API test failed, will use fallback analysis");
-    }
-
-    logger.info("API connection tests completed");
   }
 
   /**
@@ -1367,12 +1272,9 @@ export class BotOrchestrator {
       if (options.testMode) {
         this.logTestFeature(targetFeature, analysis);
       } else {
-        const enhancedToken = this.tryGetEnhancedTokenData(surgeData.token);
         const tweetId = await twitterBot.postSurgeTweet(
           surgeData,
-          analysis,
-          undefined,
-          enhancedToken
+          analysis
         );
 
         await stateManager.recordProcessedFeature(
@@ -2164,12 +2066,10 @@ export class BotOrchestrator {
       }
 
       // Post the tweet with stat card
-      const enhancedToken = this.tryGetEnhancedTokenData(targetSurge.token);
       const tweetId = await twitterBot.postSurgeTweet(
         targetSurge,
         analysis,
-        preview.statCardPath, // Include the stat card image
-        enhancedToken
+        preview.statCardPath // Include the stat card image
       );
 
       logger.info(`✅ Tweet posted successfully! Tweet ID: ${tweetId}`);
