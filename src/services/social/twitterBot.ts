@@ -4,6 +4,7 @@ import {
   AIAnalysis,
   TweetData,
   TwitterAPIError,
+  AirdropNewsItem,
 } from "../../types";
 import { config } from "../../config";
 import { logger, logAPIError, logTweetPosted } from "../../utils/logger";
@@ -343,6 +344,72 @@ export class TwitterBot {
     }
 
     return tweetIds;
+  }
+
+  /**
+   * Format and post an airdrop news tweet
+   * @param newsItem The airdrop news item to tweet about
+   * @returns Tweet ID if successful
+   */
+  public async postAirdropTweet(newsItem: AirdropNewsItem): Promise<string> {
+    try {
+      const tweetText = this.formatAirdropTweet(newsItem);
+
+      logger.info(
+        `Posting airdrop tweet: ${newsItem.title.substring(0, 50)}...`
+      );
+
+      const result = await this.twitterClient.v2.tweet({ text: tweetText });
+
+      if (!result.data?.id) {
+        throw new TwitterAPIError("No tweet ID returned from Twitter API");
+      }
+
+      logger.info(`✅ Airdrop tweet posted: ${result.data.id}`);
+      return result.data.id;
+    } catch (error) {
+      if (error instanceof TwitterAPIError) {
+        throw error;
+      }
+      if (error instanceof Error) {
+        logAPIError("Twitter Airdrop", error);
+        throw new TwitterAPIError(
+          `Failed to post airdrop tweet: ${error.message}`
+        );
+      }
+      throw new TwitterAPIError(
+        `Unexpected error posting airdrop tweet: ${error}`
+      );
+    }
+  }
+
+  /**
+   * Format an airdrop news item into a tweet
+   */
+  private formatAirdropTweet(newsItem: AirdropNewsItem): string {
+    const coins = newsItem.suggestions
+      .map((s) => s.coin)
+      .filter((coin, index, self) => self.indexOf(coin) === index)
+      .slice(0, 3);
+
+    const hashtags = ["#Airdrop", "#Crypto"];
+    coins.forEach((coin) => {
+      if (coin && coin.length <= 10) {
+        hashtags.push(`#${coin}`);
+      }
+    });
+
+    let tweet = `🚨 ${newsItem.title}\n\n🔗 ${newsItem.url}\n\n${hashtags.join(" ")}`;
+
+    if (tweet.length > this.maxTweetLength) {
+      const maxTitleLength =
+        this.maxTweetLength - tweet.length + newsItem.title.length - 20;
+      const truncatedTitle =
+        newsItem.title.substring(0, maxTitleLength) + "...";
+      tweet = `🚨 ${truncatedTitle}\n\n🔗 ${newsItem.url}\n\n${hashtags.join(" ")}`;
+    }
+
+    return tweet;
   }
 
   /**

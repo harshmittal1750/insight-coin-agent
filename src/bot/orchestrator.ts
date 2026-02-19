@@ -1611,6 +1611,100 @@ export class BotOrchestrator {
   }
 
   /**
+   * Execute a complete airdrop news detection and posting cycle
+   */
+  public async executeAirdropCycle(): Promise<void> {
+    try {
+      logger.info("📡 Starting airdrop news cycle...");
+
+      const { airdropNewsService } = await import("../services/market-data");
+
+      // Fetch news
+      const news = await airdropNewsService.fetchNews();
+      if (news.length === 0) {
+        logger.info("📭 No news items fetched from Tree of Alpha");
+        return;
+      }
+
+      // Filter for airdrop-related news
+      const airdropNews = airdropNewsService.filterAirdropNews(news);
+      if (airdropNews.length === 0) {
+        logger.info("📭 No airdrop-related news found in this batch");
+        return;
+      }
+
+      logger.info(`🎯 Found ${airdropNews.length} airdrop-related news items`);
+
+      let posted = 0;
+
+      for (const item of airdropNews) {
+        // Check for duplicates
+        if (stateManager.isAirdropDuplicate(item._id)) {
+          continue;
+        }
+
+        // Check rate limits
+        if (!stateManager.canPostTweet()) {
+          logger.info(
+            "📱 Rate limit reached, skipping remaining airdrop news"
+          );
+          break;
+        }
+
+        try {
+          // Post to Twitter
+          const tweetId = await twitterBot.postAirdropTweet(item);
+
+          // Post to Telegram if enabled
+          if (config.telegram.enabled) {
+            try {
+              await telegramBot.postAirdropAlert(item);
+            } catch (telegramError) {
+              logger.warn(
+                `⚠️ Failed to post airdrop to Telegram:`,
+                telegramError
+              );
+            }
+          }
+
+          // Record as posted
+          await stateManager.recordPostedAirdrop(item._id);
+          await stateManager.incrementTweetCount();
+          posted++;
+
+          // Delay between posts
+          if (posted < airdropNews.length) {
+            await this.delay(2000);
+          }
+        } catch (error: any) {
+          const isRateLimitError =
+            error?.code === 429 ||
+            error?.statusCode === 429 ||
+            error?.message?.includes("429") ||
+            error?.message?.toLowerCase().includes("rate limit");
+
+          if (isRateLimitError) {
+            logger.warn(
+              "⏳ Twitter rate limit (429) during airdrop posting - stopping cycle"
+            );
+            break;
+          }
+
+          // For other errors, mark as posted to avoid retry loop
+          logger.error(`Failed to post airdrop tweet for ${item._id}:`, error);
+          await stateManager.recordPostedAirdrop(item._id);
+        }
+      }
+
+      if (posted > 0) {
+        logger.info(`✅ Airdrop cycle complete: posted ${posted} tweets`);
+      }
+    } catch (error) {
+      logger.error("Error in airdrop news cycle:", error);
+    }
+  }
+
+  /**
    * Utility delay function
    */
   private async delay(ms: number): Promise<void> {

@@ -1,5 +1,10 @@
 import TelegramBot from "node-telegram-bot-api";
-import { SurgeDetection, AIAnalysis, TelegramAPIError } from "../../types";
+import {
+  SurgeDetection,
+  AIAnalysis,
+  TelegramAPIError,
+  AirdropNewsItem,
+} from "../../types";
 import { config } from "../../config";
 import { logger, logAPIError } from "../../utils/logger";
 import {
@@ -460,6 +465,56 @@ export class TelegramBotService {
     message += `\n#Crypto #Volatility #Trading #DeFi`;
 
     return message;
+  }
+
+  /**
+   * Post an airdrop news alert to the Telegram channel
+   * @param newsItem The airdrop news item
+   * @returns Message ID if successful
+   */
+  public async postAirdropAlert(newsItem: AirdropNewsItem): Promise<number> {
+    try {
+      const coins = newsItem.suggestions
+        .map((s) => s.coin)
+        .filter((coin, index, self) => self.indexOf(coin) === index)
+        .slice(0, 3);
+
+      const hashtags = ["#Airdrop", "#Crypto"];
+      coins.forEach((coin) => {
+        if (coin && coin.length <= 10) {
+          hashtags.push(`#${coin}`);
+        }
+      });
+
+      let message = `<b>🚨 Airdrop Alert</b>\n\n`;
+      message += `${newsItem.title}\n\n`;
+      message += `🔗 <a href="${newsItem.url}">Read More</a>\n\n`;
+      message += hashtags.join(" ");
+
+      logger.info(
+        `📱 Posting airdrop alert to Telegram: ${newsItem.title.substring(0, 50)}...`
+      );
+
+      const result = await this.bot.sendMessage(this.channelId, message, {
+        parse_mode: "HTML",
+        disable_web_page_preview: false,
+      });
+
+      logger.info(
+        `✅ Airdrop alert posted to Telegram (Message ID: ${result.message_id})`
+      );
+      return result.message_id;
+    } catch (error) {
+      if (error instanceof Error) {
+        logAPIError("Telegram Airdrop", error);
+        throw new TelegramAPIError(
+          `Failed to post airdrop alert to Telegram: ${error.message}`
+        );
+      }
+      throw new TelegramAPIError(
+        `Unexpected error posting airdrop alert to Telegram: ${error}`
+      );
+    }
   }
 
   /**

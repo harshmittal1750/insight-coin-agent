@@ -150,6 +150,23 @@ class CryptoSurgeBot {
       );
     }
 
+    // Airdrop news check every 2 minutes
+    cron.schedule(
+      "*/2 * * * *",
+      async () => {
+        logger.info("📡 Airdrop cron trigger...");
+        try {
+          await botOrchestrator.executeAirdropCycle();
+        } catch (error) {
+          logger.error("Airdrop news cron job failed:", error);
+        }
+      },
+      {
+        scheduled: true,
+        timezone: "UTC",
+      }
+    );
+
     logger.info("✅ Bot started successfully in continuous mode");
   }
 
@@ -786,6 +803,18 @@ async function main(): Promise<void> {
       process.exit(0);
       break;
 
+    case "airdrop":
+      logger.info("📡 Running airdrop news cycle manually...");
+      try {
+        await botOrchestrator.initialize();
+        await botOrchestrator.executeAirdropCycle();
+      } catch (error) {
+        logger.error("Failed to run airdrop cycle:", error);
+        process.exit(1);
+      }
+      process.exit(0);
+      break;
+
     case "reset-daily":
       logger.info("🔄 Forcing daily reset...");
       try {
@@ -845,6 +874,9 @@ async function main(): Promise<void> {
       console.log(
         "  volatile-tokens-telegram  Post weekly volatile tokens to Telegram only"
       );
+      console.log(
+        "  airdrop        Run one airdrop news detection cycle manually"
+      );
       console.log("  tokens         List available tokens to post about");
       console.log("  status         Show current bot status");
       console.log("  help           Show this help message");
@@ -885,6 +917,9 @@ async function main(): Promise<void> {
       );
       console.log(
         "  npm run start volatile-tokens-telegram           # Post volatile tokens (Telegram only)"
+      );
+      console.log(
+        "  npm run start airdrop                            # Run airdrop news cycle"
       );
       console.log(
         "  npm run start tokens                             # List available tokens"

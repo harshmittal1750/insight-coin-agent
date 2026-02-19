@@ -508,6 +508,31 @@ export class StateManager {
   }
 
   /**
+   * Check if an airdrop news item has already been posted
+   * @param newsId The news item _id from Tree of Alpha API
+   * @returns True if already posted
+   */
+  public isAirdropDuplicate(newsId: string): boolean {
+    return this.state.postedAirdropIds.includes(newsId);
+  }
+
+  /**
+   * Record a posted airdrop news item
+   * @param newsId The news item _id
+   */
+  public async recordPostedAirdrop(newsId: string): Promise<void> {
+    this.state.postedAirdropIds.push(newsId);
+
+    // Keep only last 500 IDs to prevent memory growth
+    if (this.state.postedAirdropIds.length > 500) {
+      this.state.postedAirdropIds = this.state.postedAirdropIds.slice(-500);
+    }
+
+    await this.saveState();
+    logger.info(`📝 Recorded posted airdrop news: ${newsId}`);
+  }
+
+  /**
    * Clear old processed surges to prevent memory bloat
    */
   private cleanupOldSurges(): void {
@@ -577,10 +602,11 @@ export class StateManager {
           ...(parsedState.featureCountsToday || {}),
         },
         tweetsThisHour: parsedState.tweetsThisHour || 0,
+        postedAirdropIds: parsedState.postedAirdropIds || [],
       };
 
       logger.info(
-        `Loaded state with ${this.state.processedSurges.length} processed surges and ${this.state.processedFeatures.length} processed features`
+        `Loaded state with ${this.state.processedSurges.length} processed surges, ${this.state.processedFeatures.length} processed features, ${this.state.postedAirdropIds.length} posted airdrops`
       );
     } catch (error) {
       if ((error as any).code === "ENOENT") {
@@ -652,6 +678,7 @@ export class StateManager {
       },
       tweetsThisHour: 0,
       hourlyResetTimestamp: nextHour,
+      postedAirdropIds: [],
     };
   }
 

@@ -105,6 +105,26 @@ export interface NewsImpactFeature extends BaseFeature {
   relatedTokens: PriceData[];
 }
 
+// Airdrop news types (Tree of Alpha API)
+export interface AirdropNewsItem {
+  title: string;
+  source: string;
+  url: string;
+  time: number;
+  symbols?: string[];
+  en?: string;
+  _id: string;
+  suggestions: AirdropNewsSuggestion[];
+  icon?: string;
+  image?: string;
+}
+
+export interface AirdropNewsSuggestion {
+  found: string[];
+  coin: string;
+  symbols: { exchange: string; symbol: string }[];
+}
+
 // Union type for all features
 export type Feature =
   | PriceSurgeFeature
@@ -266,6 +286,7 @@ export interface BotState {
   featureCountsToday: Record<FeatureType, number>; // Track daily feature counts
   tweetsThisHour: number; // Track hourly tweets
   hourlyResetTimestamp: Date; // Hourly reset timestamp
+  postedAirdropIds: string[]; // Track posted airdrop news IDs to prevent duplicates
 }
 
 // API Response types
