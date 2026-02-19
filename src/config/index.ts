@@ -57,16 +57,18 @@ export class ConfigManager {
         enabled: process.env.REFERRAL_ENABLED === "true",
         platform: process.env.REFERRAL_PLATFORM || "Lighter",
         username: process.env.REFERRAL_USERNAME || "@Lighter_xyz",
-        link: process.env.REFERRAL_LINK || "http://app.lighter.xyz/?referral=52369DSE",
+        link:
+          process.env.REFERRAL_LINK ||
+          "http://app.lighter.xyz/?referral=52369DSE",
       },
       surgeDetection: {
         duplicatePreventionHours: parseInt(
-          process.env.DUPLICATE_PREVENTION_HOURS || "2"
+          process.env.DUPLICATE_PREVENTION_HOURS || "2",
         ),
       },
       bot: {
         checkIntervalMinutes: parseInt(
-          process.env.CHECK_INTERVAL_MINUTES || "10"
+          process.env.CHECK_INTERVAL_MINUTES || "10",
         ),
         maxTweetsPerHour: parseInt(process.env.MAX_TWEETS_PER_HOUR || "1"),
         logLevel: process.env.LOG_LEVEL || "info",
@@ -81,58 +83,58 @@ export class ConfigManager {
         enabled: process.env.FEATURE_PRICE_SURGE_ENABLED !== "false",
         hours: this.parseHours(
           process.env.FEATURE_PRICE_SURGE_HOURS ||
-            "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23"
+            "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23",
         ),
         maxPerDay: parseInt(process.env.FEATURE_PRICE_SURGE_MAX_PER_DAY || "8"),
         priority: parseInt(process.env.FEATURE_PRICE_SURGE_PRIORITY || "8"),
         positiveThreshold10Min: parseInt(
-          process.env.SURGE_POSITIVE_THRESHOLD_10MIN || "5"
+          process.env.SURGE_POSITIVE_THRESHOLD_10MIN || "5",
         ),
         positiveThreshold30Min: parseInt(
-          process.env.SURGE_POSITIVE_THRESHOLD_30MIN || "10"
+          process.env.SURGE_POSITIVE_THRESHOLD_30MIN || "10",
         ),
         positiveThreshold1Hour: parseInt(
-          process.env.SURGE_POSITIVE_THRESHOLD_1HOUR || "15"
+          process.env.SURGE_POSITIVE_THRESHOLD_1HOUR || "15",
         ),
         negativeThreshold10Min: parseInt(
-          process.env.SURGE_NEGATIVE_THRESHOLD_10MIN || "-5"
+          process.env.SURGE_NEGATIVE_THRESHOLD_10MIN || "-5",
         ),
         negativeThreshold30Min: parseInt(
-          process.env.SURGE_NEGATIVE_THRESHOLD_30MIN || "-10"
+          process.env.SURGE_NEGATIVE_THRESHOLD_30MIN || "-10",
         ),
         negativeThreshold1Hour: parseInt(
-          process.env.SURGE_NEGATIVE_THRESHOLD_1HOUR || "-15"
+          process.env.SURGE_NEGATIVE_THRESHOLD_1HOUR || "-15",
         ),
         volumeThresholdMultiplier: parseFloat(
-          process.env.SURGE_VOLUME_THRESHOLD_MULTIPLIER || "2"
+          process.env.SURGE_VOLUME_THRESHOLD_MULTIPLIER || "2",
         ),
       },
       volume_spike: {
         enabled: process.env.FEATURE_VOLUME_SPIKE_ENABLED === "true",
         hours: this.parseHours(
           process.env.FEATURE_VOLUME_SPIKE_HOURS ||
-            "9,10,11,12,13,14,15,16,17,18,19,20"
+            "9,10,11,12,13,14,15,16,17,18,19,20",
         ),
         maxPerDay: parseInt(
-          process.env.FEATURE_VOLUME_SPIKE_MAX_PER_DAY || "4"
+          process.env.FEATURE_VOLUME_SPIKE_MAX_PER_DAY || "4",
         ),
         priority: parseInt(process.env.FEATURE_VOLUME_SPIKE_PRIORITY || "6"),
         threshold: parseInt(process.env.VOLUME_SPIKE_THRESHOLD || "300"),
         minimumVolume: parseInt(
-          process.env.VOLUME_SPIKE_MIN_VOLUME || "1000000"
+          process.env.VOLUME_SPIKE_MIN_VOLUME || "1000000",
         ),
       },
       market_trend: {
         enabled: process.env.FEATURE_MARKET_TREND_ENABLED === "true",
         hours: this.parseHours(
-          process.env.FEATURE_MARKET_TREND_HOURS || "8,12,16,20"
+          process.env.FEATURE_MARKET_TREND_HOURS || "8,12,16,20",
         ),
         maxPerDay: parseInt(
-          process.env.FEATURE_MARKET_TREND_MAX_PER_DAY || "2"
+          process.env.FEATURE_MARKET_TREND_MAX_PER_DAY || "2",
         ),
         priority: parseInt(process.env.FEATURE_MARKET_TREND_PRIORITY || "7"),
         marketCapThreshold: parseInt(
-          process.env.MARKET_TREND_MARKET_CAP_THRESHOLD || "50000000000"
+          process.env.MARKET_TREND_MARKET_CAP_THRESHOLD || "50000000000",
         ),
         minimumTokens: parseInt(process.env.MARKET_TREND_MIN_TOKENS || "5"),
       },
@@ -140,12 +142,12 @@ export class ConfigManager {
         enabled: process.env.FEATURE_WHALE_ALERT_ENABLED === "true",
         hours: this.parseHours(
           process.env.FEATURE_WHALE_ALERT_HOURS ||
-            "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23"
+            "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23",
         ),
         maxPerDay: parseInt(process.env.FEATURE_WHALE_ALERT_MAX_PER_DAY || "6"),
         priority: parseInt(process.env.FEATURE_WHALE_ALERT_PRIORITY || "9"),
         minimumAmount: parseInt(
-          process.env.WHALE_ALERT_MIN_AMOUNT || "10000000"
+          process.env.WHALE_ALERT_MIN_AMOUNT || "10000000",
         ),
         trackedTokens: (
           process.env.WHALE_ALERT_TRACKED_TOKENS || "BTC,ETH,USDT,BNB,SOL"
@@ -154,40 +156,40 @@ export class ConfigManager {
       social_sentiment: {
         enabled: process.env.FEATURE_SOCIAL_SENTIMENT_ENABLED === "true",
         hours: this.parseHours(
-          process.env.FEATURE_SOCIAL_SENTIMENT_HOURS || "9,12,15,18,21"
+          process.env.FEATURE_SOCIAL_SENTIMENT_HOURS || "9,12,15,18,21",
         ),
         maxPerDay: parseInt(
-          process.env.FEATURE_SOCIAL_SENTIMENT_MAX_PER_DAY || "3"
+          process.env.FEATURE_SOCIAL_SENTIMENT_MAX_PER_DAY || "3",
         ),
         priority: parseInt(
-          process.env.FEATURE_SOCIAL_SENTIMENT_PRIORITY || "5"
+          process.env.FEATURE_SOCIAL_SENTIMENT_PRIORITY || "5",
         ),
         sentimentThreshold: parseFloat(
-          process.env.SOCIAL_SENTIMENT_THRESHOLD || "0.6"
+          process.env.SOCIAL_SENTIMENT_THRESHOLD || "0.6",
         ),
         mentionsThreshold: parseInt(
-          process.env.SOCIAL_MENTIONS_THRESHOLD || "1000"
+          process.env.SOCIAL_MENTIONS_THRESHOLD || "1000",
         ),
       },
       technical_pattern: {
         enabled: process.env.FEATURE_TECHNICAL_PATTERN_ENABLED === "true",
         hours: this.parseHours(
-          process.env.FEATURE_TECHNICAL_PATTERN_HOURS || "10,14,18,22"
+          process.env.FEATURE_TECHNICAL_PATTERN_HOURS || "10,14,18,22",
         ),
         maxPerDay: parseInt(
-          process.env.FEATURE_TECHNICAL_PATTERN_MAX_PER_DAY || "3"
+          process.env.FEATURE_TECHNICAL_PATTERN_MAX_PER_DAY || "3",
         ),
         priority: parseInt(
-          process.env.FEATURE_TECHNICAL_PATTERN_PRIORITY || "4"
+          process.env.FEATURE_TECHNICAL_PATTERN_PRIORITY || "4",
         ),
         confidenceThreshold: parseFloat(
-          process.env.TECHNICAL_PATTERN_CONFIDENCE_THRESHOLD || "0.8"
+          process.env.TECHNICAL_PATTERN_CONFIDENCE_THRESHOLD || "0.8",
         ),
       },
       news_impact: {
         enabled: process.env.FEATURE_NEWS_IMPACT_ENABLED === "true",
         hours: this.parseHours(
-          process.env.FEATURE_NEWS_IMPACT_HOURS || "8,10,12,14,16,18,20"
+          process.env.FEATURE_NEWS_IMPACT_HOURS || "8,10,12,14,16,18,20",
         ),
         maxPerDay: parseInt(process.env.FEATURE_NEWS_IMPACT_MAX_PER_DAY || "4"),
         priority: parseInt(process.env.FEATURE_NEWS_IMPACT_PRIORITY || "7"),
@@ -234,7 +236,7 @@ export class ConfigManager {
       priceFeature.positiveThreshold10Min > 100
     ) {
       errors.push(
-        "FEATURE_PRICE_SURGE positive thresholds must be between 1 and 100"
+        "FEATURE_PRICE_SURGE positive thresholds must be between 1 and 100",
       );
     }
 

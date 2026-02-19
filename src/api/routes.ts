@@ -95,7 +95,7 @@ router.get("/posts/token/:symbol", async (req: Request, res: Response) => {
   } catch (error) {
     logger.error(
       `Error getting posts for token ${req.params.symbol || "unknown"}:`,
-      error
+      error,
     );
     return res.status(500).json({
       success: false,
@@ -162,7 +162,7 @@ router.get("/token/:symbol/history", async (req: Request, res: Response) => {
   } catch (error) {
     logger.error(
       `Error getting history for token ${req.params.symbol || "unknown"}:`,
-      error
+      error,
     );
     return res.status(500).json({
       success: false,

@@ -6,10 +6,7 @@ import { telegramBot } from "../services/social";
 import { stateManager } from "../services/state";
 import { featureManager } from "../services/detection";
 import { tokenSecurityChecker } from "../services/security";
-import {
-  contractVerifier,
-  ContractVerifier,
-} from "../services/security";
+import { contractVerifier, ContractVerifier } from "../services/security";
 import { statCardGenerator } from "../services/social";
 import { databaseService } from "../services/database";
 import { postDatabase } from "../services/database";
@@ -82,7 +79,7 @@ export class BotOrchestrator {
     }, intervalMs);
 
     logger.info(
-      `Bot started with ${config.bot.checkIntervalMinutes}-minute intervals`
+      `Bot started with ${config.bot.checkIntervalMinutes}-minute intervals`,
     );
   }
 
@@ -126,10 +123,10 @@ export class BotOrchestrator {
       const state = stateManager.getState();
       const rateLimitStatus = stateManager.getTwitterRateLimitStatus();
       logger.info(
-        `📊 Current state: ${state.tweetsToday} tweets today, ${state.tweetsThisHour} this hour, ${state.processedSurges.length} processed surges`
+        `📊 Current state: ${state.tweetsToday} tweets today, ${state.tweetsThisHour} this hour, ${state.processedSurges.length} processed surges`,
       );
       logger.info(
-        `📱 Rate limit: ${rateLimitStatus.current}/${rateLimitStatus.max} daily, ${rateLimitStatus.hourly.current}/${rateLimitStatus.hourly.max} hourly`
+        `📱 Rate limit: ${rateLimitStatus.current}/${rateLimitStatus.max} daily, ${rateLimitStatus.hourly.current}/${rateLimitStatus.hourly.max} hourly`,
       );
 
       // Update last run timestamp
@@ -147,7 +144,7 @@ export class BotOrchestrator {
       surgesFound = rawSurges.length;
 
       logger.info(
-        `🎯 Detected ${surgesFound} raw surges from ${priceData.length} tokens`
+        `🎯 Detected ${surgesFound} raw surges from ${priceData.length} tokens`,
       );
 
       if (rawSurges.length === 0) {
@@ -158,28 +155,28 @@ export class BotOrchestrator {
       // Log the detected surges for debugging
       rawSurges.forEach((surge, index) => {
         logger.info(
-          `   ${index + 1}. ${surge.token.symbol}: ${surge.direction === "up" ? "+" : ""}${surge.surgePercentage.toFixed(2)}% (${surge.significance})`
+          `   ${index + 1}. ${surge.token.symbol}: ${surge.direction === "up" ? "+" : ""}${surge.surgePercentage.toFixed(2)}% (${surge.significance})`,
         );
       });
 
       // Step 3: Filter and prioritize surges (use lower threshold for gem hunting)
       const minMarketCap = parseInt(
-        process.env.SURGE_MIN_MARKET_CAP || "250000"
+        process.env.SURGE_MIN_MARKET_CAP || "250000",
       ); // $250K for aggressive gem hunting
       const filteredSurges = surgeDetector.filterByMarketCap(
         rawSurges,
-        minMarketCap
+        minMarketCap,
       );
       const prioritizedSurges = surgeDetector.prioritizeSurges(filteredSurges);
 
       // Step 4: Check for duplicates and rate limits
       logger.info(
-        `🔍 Filtering ${prioritizedSurges.length} prioritized surges...`
+        `🔍 Filtering ${prioritizedSurges.length} prioritized surges...`,
       );
       const validSurges = this.filterValidSurges(prioritizedSurges);
 
       logger.info(
-        `✅ ${validSurges.length} valid surges after filtering (${prioritizedSurges.length - validSurges.length} filtered out)`
+        `✅ ${validSurges.length} valid surges after filtering (${prioritizedSurges.length - validSurges.length} filtered out)`,
       );
 
       // Step 4.5: Contract verification for EVM tokens
@@ -187,19 +184,19 @@ export class BotOrchestrator {
         await this.filterByContractVerification(validSurges);
 
       logger.info(
-        `🔒 ${contractVerifiedSurges.length} surges passed contract verification (${validSurges.length - contractVerifiedSurges.length} filtered out)`
+        `🔒 ${contractVerifiedSurges.length} surges passed contract verification (${validSurges.length - contractVerifiedSurges.length} filtered out)`,
       );
 
       if (contractVerifiedSurges.length === 0) {
         logger.info(
-          "❌ No valid surges to process after contract verification"
+          "❌ No valid surges to process after contract verification",
         );
 
         // Smart fallback: try to find any significant movement that hasn't been posted recently
         const fallbackSurge = await this.findFallbackSurge(prioritizedSurges);
         if (fallbackSurge) {
           logger.info(
-            `🔄 Using fallback surge: ${fallbackSurge.token.symbol} (${fallbackSurge.surgePercentage.toFixed(2)}%)`
+            `🔄 Using fallback surge: ${fallbackSurge.token.symbol} (${fallbackSurge.surgePercentage.toFixed(2)}%)`,
           );
           tweetsPosted = await this.processValidSurges([fallbackSurge], 1);
         } else {
@@ -241,7 +238,7 @@ export class BotOrchestrator {
         logger.info(
           `   📡 ${source.name}: ${source.tokens} tokens${
             source.networks ? ` (${source.networks.join(", ")})` : ""
-          }`
+          }`,
         );
       });
 
@@ -272,7 +269,7 @@ export class BotOrchestrator {
           },
         });
         logger.info(
-          `💾 Fallback: Fetched ${fallbackResult.tokens.length} tokens`
+          `💾 Fallback: Fetched ${fallbackResult.tokens.length} tokens`,
         );
         return fallbackResult.tokens;
       } catch (fallbackError) {
@@ -287,7 +284,7 @@ export class BotOrchestrator {
    */
   private tryGetEnhancedTokenData(token: PriceData): any {
     console.log(
-      `🔍 Extracting enhanced data for token: ${token.symbol} (ID: ${token.id})`
+      `🔍 Extracting enhanced data for token: ${token.symbol} (ID: ${token.id})`,
     );
 
     // If the token ID contains network info (common in enhanced tokens), extract it
@@ -298,7 +295,7 @@ export class BotOrchestrator {
         let address = parts[1];
 
         console.log(
-          `   📡 Extracted from ID - Network: ${network}, Address: ${address}`
+          `   📡 Extracted from ID - Network: ${network}, Address: ${address}`,
         );
 
         return {
@@ -314,7 +311,7 @@ export class BotOrchestrator {
     const nameLower = token.name?.toLowerCase() || "";
 
     console.log(
-      `   🔍 Checking symbol/name patterns: ${symbolLower} / ${nameLower}`
+      `   🔍 Checking symbol/name patterns: ${symbolLower} / ${nameLower}`,
     );
 
     // Common network patterns in token names/symbols
@@ -366,7 +363,7 @@ export class BotOrchestrator {
    * Find a fallback surge when all regular surges are filtered as duplicates
    */
   private async findFallbackSurge(
-    surges: SurgeDetection[]
+    surges: SurgeDetection[],
   ): Promise<SurgeDetection | null> {
     // Look for surges that are significantly different from recent ones
     for (const surge of surges) {
@@ -386,14 +383,14 @@ export class BotOrchestrator {
 
       // Check if this surge is significantly larger than recent ones
       const maxRecentMagnitude = Math.max(
-        ...recentSurges.map((rs) => Math.abs(rs.surgePercentage || 0))
+        ...recentSurges.map((rs) => Math.abs(rs.surgePercentage || 0)),
       );
       const currentMagnitude = Math.abs(surge.surgePercentage);
 
       if (currentMagnitude > maxRecentMagnitude * 1.5) {
         // This surge is 50% larger than recent ones - worth posting
         logger.info(
-          `📈 Fallback: ${surge.token.symbol} surge (${currentMagnitude.toFixed(2)}%) is 50% larger than recent max (${maxRecentMagnitude.toFixed(2)}%)`
+          `📈 Fallback: ${surge.token.symbol} surge (${currentMagnitude.toFixed(2)}%) is 50% larger than recent max (${maxRecentMagnitude.toFixed(2)}%)`,
         );
         return surge;
       }
@@ -414,7 +411,7 @@ export class BotOrchestrator {
         stateManager.isDuplicateSurge(
           surge.token.symbol,
           surge.surgePercentage,
-          surge.direction
+          surge.direction,
         )
       ) {
         logDuplicateSkipped(surge.token.symbol, new Date());
@@ -425,7 +422,7 @@ export class BotOrchestrator {
       if (!stateManager.canPostTweet()) {
         const rateLimitStatus = stateManager.getTwitterRateLimitStatus();
         logger.info(
-          `📱 Twitter daily limit reached (${rateLimitStatus.current}/${rateLimitStatus.max}), skipping remaining surges`
+          `📱 Twitter daily limit reached (${rateLimitStatus.current}/${rateLimitStatus.max}), skipping remaining surges`,
         );
         break;
       }
@@ -440,7 +437,7 @@ export class BotOrchestrator {
    * Filter surges by contract verification (only for EVM chains)
    */
   private async filterByContractVerification(
-    surges: SurgeDetection[]
+    surges: SurgeDetection[],
   ): Promise<SurgeDetection[]> {
     const verifiedSurges: SurgeDetection[] = [];
 
@@ -451,7 +448,7 @@ export class BotOrchestrator {
 
         if (isCoinGeckoToken) {
           logger.info(
-            `✅ Including CoinGecko token ${surge.token.symbol} (${surge.token.id}) - established token, no verification needed`
+            `✅ Including CoinGecko token ${surge.token.symbol} (${surge.token.id}) - established token, no verification needed`,
           );
           verifiedSurges.push(surge);
           continue;
@@ -463,7 +460,7 @@ export class BotOrchestrator {
         // Skip verification for tokens without proper contract addresses
         if (!enhancedInfo?.network || !enhancedInfo?.address) {
           logger.info(
-            `⏭️ Skipping DEX token ${surge.token.symbol} - no network/address info`
+            `⏭️ Skipping DEX token ${surge.token.symbol} - no network/address info`,
           );
           continue; // Skip DEX tokens without proper contract info
         }
@@ -471,62 +468,62 @@ export class BotOrchestrator {
         // Check if the network supports contract verification
         if (!ContractVerifier.isSupportedChain(enhancedInfo.network)) {
           logger.info(
-            `⏭️ Skipping DEX token ${surge.token.symbol} - unsupported network: ${enhancedInfo.network}`
+            `⏭️ Skipping DEX token ${surge.token.symbol} - unsupported network: ${enhancedInfo.network}`,
           );
           continue; // Skip DEX tokens from unsupported networks for safety
         }
 
         // Get chain ID for the network
         const chainId = ContractVerifier.getChainIdFromNetwork(
-          enhancedInfo.network
+          enhancedInfo.network,
         );
         if (!chainId) {
           logger.warn(
-            `❌ Could not determine chain ID for DEX token ${surge.token.symbol} on network: ${enhancedInfo.network}`
+            `❌ Could not determine chain ID for DEX token ${surge.token.symbol} on network: ${enhancedInfo.network}`,
           );
           continue; // Skip DEX tokens with unknown chain IDs
         }
 
         logger.info(
-          `🔍 Verifying DEX contract for ${surge.token.symbol} on ${enhancedInfo.network} (${enhancedInfo.address})`
+          `🔍 Verifying DEX contract for ${surge.token.symbol} on ${enhancedInfo.network} (${enhancedInfo.address})`,
         );
 
         // Verify the contract
         const verificationResult = await contractVerifier.verifyContract(
           enhancedInfo.address,
-          chainId
+          chainId,
         );
 
         // Filter based on verification results
         if (verificationResult.verificationStatus === "error") {
           logger.warn(
-            `❌ Contract verification failed for DEX token ${surge.token.symbol} - skipping`
+            `❌ Contract verification failed for DEX token ${surge.token.symbol} - skipping`,
           );
           continue;
         }
 
         if (!verificationResult.isVerified) {
           logger.info(
-            `❌ DEX contract not verified for ${surge.token.symbol} - filtering out`
+            `❌ DEX contract not verified for ${surge.token.symbol} - filtering out`,
           );
           continue;
         }
 
         if (verificationResult.isProxy) {
           logger.info(
-            `🔄 DEX contract is a proxy for ${surge.token.symbol} - filtering out`
+            `🔄 DEX contract is a proxy for ${surge.token.symbol} - filtering out`,
           );
           continue;
         }
 
         logger.info(
-          `✅ DEX contract verified for ${surge.token.symbol} - including in surges`
+          `✅ DEX contract verified for ${surge.token.symbol} - including in surges`,
         );
         verifiedSurges.push(surge);
       } catch (error) {
         logger.error(
           `Error verifying contract for ${surge.token.symbol}:`,
-          error
+          error,
         );
         // On error, skip the token to be safe
         continue;
@@ -541,20 +538,20 @@ export class BotOrchestrator {
    */
   private async processValidSurges(
     surges: SurgeDetection[],
-    maxTweets?: number
+    maxTweets?: number,
   ): Promise<number> {
     let tweetsPosted = 0;
     const limit = maxTweets || surges.length; // Default to all surges if no limit specified
 
     logger.info(
-      `📝 Processing up to ${limit} surge(s) from ${surges.length} valid surges`
+      `📝 Processing up to ${limit} surge(s) from ${surges.length} valid surges`,
     );
 
     for (const surge of surges) {
       // Stop if we've reached the tweet limit for this cycle
       if (tweetsPosted >= limit) {
         logger.info(
-          `⏸️ Reached tweet limit for this cycle (${tweetsPosted}/${limit})`
+          `⏸️ Reached tweet limit for this cycle (${tweetsPosted}/${limit})`,
         );
         break;
       }
@@ -563,7 +560,7 @@ export class BotOrchestrator {
         if (!stateManager.canPostTweet()) {
           const rateLimitStatus = stateManager.getTwitterRateLimitStatus();
           logger.info(
-            `📱 Twitter daily limit reached during processing (${rateLimitStatus.current}/${rateLimitStatus.max}), stopping`
+            `📱 Twitter daily limit reached during processing (${rateLimitStatus.current}/${rateLimitStatus.max}), stopping`,
           );
           break;
         }
@@ -575,13 +572,13 @@ export class BotOrchestrator {
         if (tokenInfo) {
           const securityResult = await tokenSecurityChecker.checkTokenSecurity(
             tokenInfo.network,
-            tokenInfo.address
+            tokenInfo.address,
           );
 
           // Log the security check results
           tokenSecurityChecker.logSecurityCheck(
             surge.token.symbol,
-            securityResult
+            securityResult,
           );
 
           // Skip if token is identified as a scam
@@ -590,7 +587,7 @@ export class BotOrchestrator {
             !tokenSecurityChecker.isTokenSafe(securityResult)
           ) {
             logger.warn(
-              `🚨 SCAM DETECTED: Skipping ${surge.token.symbol} - Risk Level: ${securityResult.riskLevel}`
+              `🚨 SCAM DETECTED: Skipping ${surge.token.symbol} - Risk Level: ${securityResult.riskLevel}`,
             );
             logger.warn(`   Warnings: ${securityResult.warnings.join(", ")}`);
 
@@ -599,7 +596,7 @@ export class BotOrchestrator {
               surge.token.symbol,
               surge.surgePercentage,
               undefined,
-              surge.direction
+              surge.direction,
             );
             continue; // Skip to next surge
           }
@@ -607,12 +604,12 @@ export class BotOrchestrator {
           // If security check passed, log it
           if (securityResult) {
             logger.info(
-              `✅ Security check passed for ${surge.token.symbol} (Risk: ${securityResult.riskLevel})`
+              `✅ Security check passed for ${surge.token.symbol} (Risk: ${securityResult.riskLevel})`,
             );
           }
         } else {
           logger.info(
-            `ℹ️ Could not extract token info for ${surge.token.symbol}, proceeding with caution`
+            `ℹ️ Could not extract token info for ${surge.token.symbol}, proceeding with caution`,
           );
         }
 
@@ -622,7 +619,7 @@ export class BotOrchestrator {
           analysis = await aiAnalyzer.analyzeSurge(surge);
         } catch (error) {
           logger.warn(
-            `AI analysis failed for ${surge.token.symbol}, using fallback`
+            `AI analysis failed for ${surge.token.symbol}, using fallback`,
           );
           analysis = aiAnalyzer.generateFallbackAnalysis(surge);
         }
@@ -642,7 +639,7 @@ export class BotOrchestrator {
         } catch (error) {
           logger.warn(
             `⚠️ Failed to generate stat card for ${surge.token.symbol}, posting without image:`,
-            error
+            error,
           );
           statCardPath = undefined;
         }
@@ -652,11 +649,11 @@ export class BotOrchestrator {
           const tweetId = await twitterBot.postSurgeTweet(
             surge,
             analysis,
-            statCardPath // Include stat card image
+            statCardPath, // Include stat card image
           );
 
           logger.info(
-            `✅ Tweet posted successfully (${tweetsPosted + 1}/${limit} for this cycle)`
+            `✅ Tweet posted successfully (${tweetsPosted + 1}/${limit} for this cycle)`,
           );
 
           // Post to Telegram if enabled
@@ -664,21 +661,21 @@ export class BotOrchestrator {
           if (config.telegram.enabled) {
             try {
               logger.info(
-                `📱 Posting to Telegram channel for ${surge.token.symbol}...`
+                `📱 Posting to Telegram channel for ${surge.token.symbol}...`,
               );
               telegramMessageId = await telegramBot.postSurgeAlert(
                 surge,
                 analysis,
-                statCardPath // Use the same stat card image
+                statCardPath, // Use the same stat card image
               );
               logger.info(
-                `✅ Telegram alert posted successfully (Message ID: ${telegramMessageId})`
+                `✅ Telegram alert posted successfully (Message ID: ${telegramMessageId})`,
               );
             } catch (telegramError) {
               // Log but don't fail the entire process if Telegram fails
               logger.warn(
                 `⚠️ Failed to post to Telegram for ${surge.token.symbol}:`,
-                telegramError
+                telegramError,
               );
             }
           }
@@ -694,13 +691,13 @@ export class BotOrchestrator {
                 telegramMessageId,
                 statCardPath,
                 enhancedToken?.network,
-                enhancedToken?.contractAddress
+                enhancedToken?.contractAddress,
               );
             } catch (dbError) {
               // Log but don't fail if database save fails
               logger.warn(
                 `⚠️ Failed to save to database for ${surge.token.symbol}:`,
-                dbError
+                dbError,
               );
             }
           }
@@ -710,7 +707,7 @@ export class BotOrchestrator {
             surge.token.symbol,
             surge.surgePercentage,
             tweetId,
-            surge.direction
+            surge.direction,
           );
 
           // Increment tweet counter
@@ -733,7 +730,7 @@ export class BotOrchestrator {
 
           if (isRateLimitError) {
             logger.warn(
-              `⏳ Twitter rate limit (429) for ${surge.token.symbol} - Will retry in next cycle`
+              `⏳ Twitter rate limit (429) for ${surge.token.symbol} - Will retry in next cycle`,
             );
             // DON'T mark as processed - allow retry when rate limit resets
             break; // Stop processing more surges this cycle
@@ -741,21 +738,21 @@ export class BotOrchestrator {
             // For other errors, log and mark as processed to avoid infinite retries
             logAPIError("Tweet Posting", error as Error);
             logger.warn(
-              `❌ Marking ${surge.token.symbol} as processed to avoid retry loop`
+              `❌ Marking ${surge.token.symbol} as processed to avoid retry loop`,
             );
 
             await stateManager.recordProcessedSurge(
               surge.token.symbol,
               surge.surgePercentage,
               undefined,
-              surge.direction
+              surge.direction,
             );
           }
         }
       } catch (error) {
         logger.error(
           `Failed to process surge for ${surge.token.symbol}:`,
-          error
+          error,
         );
       }
     }
@@ -772,7 +769,7 @@ export class BotOrchestrator {
       token?: string;
       forcePost?: boolean;
       testMode?: boolean;
-    } = {}
+    } = {},
   ): Promise<void> {
     const startTime = Date.now();
 
@@ -800,7 +797,7 @@ export class BotOrchestrator {
         const tokenData = priceData.find(
           (p) =>
             p.symbol.toLowerCase() === options.token!.toLowerCase() ||
-            p.id.toLowerCase() === options.token!.toLowerCase()
+            p.id.toLowerCase() === options.token!.toLowerCase(),
         );
 
         if (tokenData) {
@@ -817,7 +814,7 @@ export class BotOrchestrator {
           logger.info(`📌 Targeting specific token: ${tokenData.symbol}`);
         } else {
           logger.error(
-            `❌ Token ${options.token} not found in current price data`
+            `❌ Token ${options.token} not found in current price data`,
           );
           return;
         }
@@ -830,7 +827,7 @@ export class BotOrchestrator {
           const sortedTokens = priceData
             .sort(
               (a, b) =>
-                Math.abs(b.price_change_1h) - Math.abs(a.price_change_1h)
+                Math.abs(b.price_change_1h) - Math.abs(a.price_change_1h),
             )
             .slice(0, 10); // Check top 10 performers
 
@@ -846,13 +843,13 @@ export class BotOrchestrator {
               stateManager.isDuplicateSurge(
                 token.symbol,
                 testSurgePercentage,
-                direction
+                direction,
               )
             ) {
               logger.info(
                 `⏭️ Skipping ${token.symbol} (${token.price_change_1h.toFixed(
-                  2
-                )}%) - recently posted`
+                  2,
+                )}%) - recently posted`,
               );
               continue;
             }
@@ -875,11 +872,11 @@ export class BotOrchestrator {
             logger.info(
               `📊 No active surges, using available performer: ${
                 selectedToken.symbol
-              } (${selectedToken.price_change_1h.toFixed(2)}%)`
+              } (${selectedToken.price_change_1h.toFixed(2)}%)`,
             );
           } else {
             logger.warn(
-              "❌ No available tokens found (all recent performers already posted). Use --force to override."
+              "❌ No available tokens found (all recent performers already posted). Use --force to override.",
             );
             return;
           }
@@ -889,7 +886,7 @@ export class BotOrchestrator {
           targetSurge = prioritizedSurges[0] || null;
           if (targetSurge) {
             logger.info(
-              `🚀 Found ${rawSurges.length} surges, using: ${targetSurge.token.symbol}`
+              `🚀 Found ${rawSurges.length} surges, using: ${targetSurge.token.symbol}`,
             );
           }
         }
@@ -908,12 +905,12 @@ export class BotOrchestrator {
           stateManager.isDuplicateSurge(
             targetSurge.token.symbol,
             targetSurge.surgePercentage,
-            targetSurge.direction
+            targetSurge.direction,
           )
         ) {
           logDuplicateSkipped(targetSurge.token.symbol, new Date());
           logger.warn(
-            `⏭️ Skipping duplicate post for ${targetSurge.token.symbol}. Use --force to override.`
+            `⏭️ Skipping duplicate post for ${targetSurge.token.symbol}. Use --force to override.`,
           );
           return;
         }
@@ -922,7 +919,7 @@ export class BotOrchestrator {
           const rateLimitStatus = stateManager.getTwitterRateLimitStatus();
           logger.warn(
             `⏳ Twitter rate limit reached: ${rateLimitStatus.current}/${rateLimitStatus.max} daily tweets used. ` +
-              `Resets at ${rateLimitStatus.resetTime.toLocaleTimeString()}. Use --testMode to override.`
+              `Resets at ${rateLimitStatus.resetTime.toLocaleTimeString()}. Use --testMode to override.`,
           );
           return;
         }
@@ -931,22 +928,22 @@ export class BotOrchestrator {
       // Step 4: Security Check (unless in test mode or forced)
       if (!options.testMode && !options.forcePost) {
         logger.info(
-          `🔍 Running security check for ${targetSurge.token.symbol}...`
+          `🔍 Running security check for ${targetSurge.token.symbol}...`,
         );
         const tokenInfo = tokenSecurityChecker.extractTokenInfo(
-          targetSurge.token
+          targetSurge.token,
         );
 
         if (tokenInfo) {
           const securityResult = await tokenSecurityChecker.checkTokenSecurity(
             tokenInfo.network,
-            tokenInfo.address
+            tokenInfo.address,
           );
 
           // Log the security check results
           tokenSecurityChecker.logSecurityCheck(
             targetSurge.token.symbol,
-            securityResult
+            securityResult,
           );
 
           // Skip if token is identified as a scam
@@ -955,7 +952,7 @@ export class BotOrchestrator {
             !tokenSecurityChecker.isTokenSafe(securityResult)
           ) {
             logger.error(
-              `🚨 SCAM DETECTED: Cannot post ${targetSurge.token.symbol} - Risk Level: ${securityResult.riskLevel}`
+              `🚨 SCAM DETECTED: Cannot post ${targetSurge.token.symbol} - Risk Level: ${securityResult.riskLevel}`,
             );
             logger.error(`   Warnings: ${securityResult.warnings.join(", ")}`);
             logger.info("   Use --force to override security check");
@@ -965,12 +962,12 @@ export class BotOrchestrator {
           // If security check passed, log it
           if (securityResult) {
             logger.info(
-              `✅ Security check passed for ${targetSurge.token.symbol} (Risk: ${securityResult.riskLevel})`
+              `✅ Security check passed for ${targetSurge.token.symbol} (Risk: ${securityResult.riskLevel})`,
             );
           }
         } else {
           logger.info(
-            `ℹ️ Could not extract token info for ${targetSurge.token.symbol}, proceeding with caution`
+            `ℹ️ Could not extract token info for ${targetSurge.token.symbol}, proceeding with caution`,
           );
         }
       } else if (options.forcePost) {
@@ -989,13 +986,13 @@ export class BotOrchestrator {
         } else {
           const tweetId = await twitterBot.postSurgeTweet(
             targetSurge,
-            analysis
+            analysis,
           );
           await stateManager.recordProcessedSurge(
             targetSurge.token.symbol,
             targetSurge.surgePercentage,
             tweetId,
-            targetSurge.direction
+            targetSurge.direction,
           );
           await stateManager.incrementTweetCount();
         }
@@ -1003,7 +1000,7 @@ export class BotOrchestrator {
         // Enhanced analysis for thread posting
         const enhancedAnalysis = await aiAnalyzer.analyzeSurge(
           targetSurge,
-          "enhanced"
+          "enhanced",
         );
 
         const threadOptions = {
@@ -1019,19 +1016,19 @@ export class BotOrchestrator {
           // Post enhanced single tweet instead of thread (threads disabled for now)
           const tweetId = await twitterBot.postSurgeTweet(
             targetSurge,
-            enhancedAnalysis
+            enhancedAnalysis,
           );
 
           await stateManager.recordProcessedSurge(
             targetSurge.token.symbol,
             targetSurge.surgePercentage,
             tweetId,
-            targetSurge.direction
+            targetSurge.direction,
           );
           await stateManager.incrementTweetCount();
 
           logger.info(
-            `✅ Posted enhanced ${tier.toUpperCase()} tweet for ${targetSurge.token.symbol}`
+            `✅ Posted enhanced ${tier.toUpperCase()} tweet for ${targetSurge.token.symbol}`,
           );
         }
       }
@@ -1073,7 +1070,7 @@ export class BotOrchestrator {
       const priceData = await this.fetchPriceData();
       const topPerformers = priceData
         .sort(
-          (a, b) => Math.abs(b.price_change_1h) - Math.abs(a.price_change_1h)
+          (a, b) => Math.abs(b.price_change_1h) - Math.abs(a.price_change_1h),
         )
         .slice(0, 20);
 
@@ -1090,13 +1087,13 @@ export class BotOrchestrator {
         console.log(
           `${(index + 1)
             .toString()
-            .padStart(2)}. ${emoji} ${symbol} ${price} ${changeStr}`
+            .padStart(2)}. ${emoji} ${symbol} ${price} ${changeStr}`,
         );
       });
 
       logger.info("─".repeat(60));
       logger.info(
-        "💡 Use: npm run start post -- --token=<SYMBOL> to post about a specific token"
+        "💡 Use: npm run start post -- --token=<SYMBOL> to post about a specific token",
       );
     } catch (error) {
       logger.error("❌ Failed to list tokens:", error);
@@ -1116,16 +1113,16 @@ export class BotOrchestrator {
       // Count old surges (older than duplicate prevention window)
       const duplicatePreventionHours = 2; // Match our new config
       const cutoffTime = new Date(
-        now.getTime() - duplicatePreventionHours * 60 * 60 * 1000
+        now.getTime() - duplicatePreventionHours * 60 * 60 * 1000,
       );
 
       const oldSurges = state.processedSurges.filter(
-        (surge) => surge.timestamp < cutoffTime
+        (surge) => surge.timestamp < cutoffTime,
       );
 
       if (oldSurges.length > 0) {
         logger.info(
-          `🗑️ Found ${oldSurges.length} old processed surges (>${duplicatePreventionHours}h), cleaning up...`
+          `🗑️ Found ${oldSurges.length} old processed surges (>${duplicatePreventionHours}h), cleaning up...`,
         );
 
         // Force cleanup of old surges
@@ -1140,7 +1137,7 @@ export class BotOrchestrator {
       const rateLimitStatus = stateManager.getTwitterRateLimitStatus();
       if (now > rateLimitStatus.hourly.resetTime) {
         logger.info(
-          `🕐 Auto-resetting hourly counter (was ${rateLimitStatus.hourly.current}/${rateLimitStatus.hourly.max})`
+          `🕐 Auto-resetting hourly counter (was ${rateLimitStatus.hourly.current}/${rateLimitStatus.hourly.max})`,
         );
         await stateManager.forceHourlyReset();
       }
@@ -1203,7 +1200,7 @@ export class BotOrchestrator {
       const { featureManager } = await import("../services/detection");
       const detectedFeatures = await featureManager.getFeaturesByType(
         options.featureType as any,
-        priceData
+        priceData,
       );
 
       if (detectedFeatures.length === 0) {
@@ -1219,7 +1216,7 @@ export class BotOrchestrator {
             feature.token &&
             (feature.token.symbol.toLowerCase() ===
               options.token!.toLowerCase() ||
-              feature.token.id.toLowerCase() === options.token!.toLowerCase())
+              feature.token.id.toLowerCase() === options.token!.toLowerCase()),
         );
 
         if (tokenSpecificFeature) {
@@ -1227,7 +1224,7 @@ export class BotOrchestrator {
           logger.info(`📌 Targeting specific token: ${options.token}`);
         } else {
           logger.warn(
-            `❌ Token ${options.token} not found in ${options.featureType} features`
+            `❌ Token ${options.token} not found in ${options.featureType} features`,
           );
           return;
         }
@@ -1243,11 +1240,11 @@ export class BotOrchestrator {
         if (
           stateManager.isDuplicateFeature(
             targetFeature.type,
-            targetFeature.token?.symbol
+            targetFeature.token?.symbol,
           )
         ) {
           logger.warn(
-            `⏭️ Skipping duplicate ${options.featureType} feature. Use --force to override.`
+            `⏭️ Skipping duplicate ${options.featureType} feature. Use --force to override.`,
           );
           return;
         }
@@ -1256,7 +1253,7 @@ export class BotOrchestrator {
           const rateLimitStatus = stateManager.getTwitterRateLimitStatus();
           logger.warn(
             `⏳ Twitter rate limit reached: ${rateLimitStatus.current}/${rateLimitStatus.max} daily tweets used. ` +
-              `Resets at ${rateLimitStatus.resetTime.toLocaleTimeString()}. Use --testMode to override.`
+              `Resets at ${rateLimitStatus.resetTime.toLocaleTimeString()}. Use --testMode to override.`,
           );
           return;
         }
@@ -1272,17 +1269,14 @@ export class BotOrchestrator {
       if (options.testMode) {
         this.logTestFeature(targetFeature, analysis);
       } else {
-        const tweetId = await twitterBot.postSurgeTweet(
-          surgeData,
-          analysis
-        );
+        const tweetId = await twitterBot.postSurgeTweet(surgeData, analysis);
 
         await stateManager.recordProcessedFeature(
           targetFeature.id,
           targetFeature.type,
           targetFeature.token?.symbol,
           targetFeature.significance,
-          tweetId
+          tweetId,
         );
         await stateManager.incrementTweetCount();
 
@@ -1386,7 +1380,7 @@ export class BotOrchestrator {
         return (
           `📊 $${feature.token.symbol} VOLUME SPIKE!\n\n` +
           `🔥 Volume increased by ${feature.volumeIncreasePercentage.toFixed(
-            0
+            0,
           )}%\n` +
           `💰 Current Volume: $${feature.currentVolume.toLocaleString()}\n` +
           `📈 Unusual trading activity detected\n\n` +
@@ -1433,7 +1427,7 @@ export class BotOrchestrator {
   public async postWeeklyHotProjectsToTelegram(): Promise<number | undefined> {
     try {
       logger.info(
-        "🔥 Starting weekly hot projects posting to Telegram only..."
+        "🔥 Starting weekly hot projects posting to Telegram only...",
       );
 
       if (!config.telegram.enabled) {
@@ -1441,9 +1435,8 @@ export class BotOrchestrator {
         return undefined;
       }
 
-      const { weeklyHotProjectsService } = await import(
-        "../services/reporting"
-      );
+      const { weeklyHotProjectsService } =
+        await import("../services/reporting");
 
       // Generate the weekly hot projects post
       const result =
@@ -1453,13 +1446,13 @@ export class BotOrchestrator {
       const telegramMessageId = await telegramBot.postWeeklyHotProjects(result);
 
       logger.info(
-        `✅ Weekly hot projects posted to Telegram successfully (Message ID: ${telegramMessageId})`
+        `✅ Weekly hot projects posted to Telegram successfully (Message ID: ${telegramMessageId})`,
       );
       logger.info(
         `📊 Featured ${result.projects.length} projects with avg gain: ${(
           result.projects.reduce((sum, p) => sum + p.change7d, 0) /
           result.projects.length
-        ).toFixed(1)}%`
+        ).toFixed(1)}%`,
       );
 
       return telegramMessageId;
@@ -1487,7 +1480,7 @@ export class BotOrchestrator {
         const rateLimitStatus = stateManager.getTwitterRateLimitStatus();
         logger.warn(
           `📱 Weekly hot projects skipped due to rate limits: ${rateLimitStatus.current}/${rateLimitStatus.max} daily tweets used. ` +
-            `Resets at ${rateLimitStatus.resetTime.toLocaleTimeString()}`
+            `Resets at ${rateLimitStatus.resetTime.toLocaleTimeString()}`,
         );
 
         // Schedule retry for next hour if only hourly limit is hit
@@ -1496,16 +1489,15 @@ export class BotOrchestrator {
           rateLimitStatus.hourly.current >= rateLimitStatus.hourly.max
         ) {
           logger.info(
-            "🔄 Will retry weekly hot projects in next hour when hourly limit resets"
+            "🔄 Will retry weekly hot projects in next hour when hourly limit resets",
           );
         }
 
         return undefined;
       }
 
-      const { weeklyHotProjectsService } = await import(
-        "../services/reporting"
-      );
+      const { weeklyHotProjectsService } =
+        await import("../services/reporting");
       const { TwitterApi } = await import("twitter-api-v2");
       const { config } = await import("../config");
 
@@ -1529,7 +1521,7 @@ export class BotOrchestrator {
         const fs = require("fs");
         if (fs.existsSync(result.imagePath)) {
           logger.info(
-            `📷 Uploading weekly hot projects chart: ${result.imagePath}`
+            `📷 Uploading weekly hot projects chart: ${result.imagePath}`,
           );
           const mediaId = await twitterClient.v1.uploadMedia(result.imagePath);
           tweetOptions.media = { media_ids: [mediaId] };
@@ -1545,13 +1537,13 @@ export class BotOrchestrator {
       await stateManager.recordWeeklyHotProjectsPost(finalResult.data?.id);
 
       logger.info(
-        `✅ Weekly hot projects posted successfully to Twitter! Tweet ID: ${finalResult.data?.id}`
+        `✅ Weekly hot projects posted successfully to Twitter! Tweet ID: ${finalResult.data?.id}`,
       );
       logger.info(
         `📊 Featured ${result.projects.length} projects with avg gain: ${(
           result.projects.reduce((sum, p) => sum + p.change7d, 0) /
           result.projects.length
-        ).toFixed(1)}%`
+        ).toFixed(1)}%`,
       );
 
       // Post to Telegram if enabled
@@ -1561,13 +1553,13 @@ export class BotOrchestrator {
           logger.info(`📱 Posting weekly hot projects to Telegram channel...`);
           telegramMessageId = await telegramBot.postWeeklyHotProjects(result);
           logger.info(
-            `✅ Weekly hot projects posted to Telegram successfully (Message ID: ${telegramMessageId})`
+            `✅ Weekly hot projects posted to Telegram successfully (Message ID: ${telegramMessageId})`,
           );
         } catch (telegramError) {
           // Log but don't fail the entire process if Telegram fails
           logger.warn(
             `⚠️ Failed to post weekly hot projects to Telegram:`,
-            telegramError
+            telegramError,
           );
         }
       }
@@ -1579,12 +1571,12 @@ export class BotOrchestrator {
             result.projects,
             finalResult.data?.id,
             telegramMessageId,
-            result.imagePath
+            result.imagePath,
           );
         } catch (dbError) {
           logger.warn(
             `⚠️ Failed to save weekly hot projects to database:`,
-            dbError
+            dbError,
           );
         }
       }
@@ -1601,7 +1593,7 @@ export class BotOrchestrator {
         error.code === 429
       ) {
         logger.warn(
-          "🚫 Weekly hot projects hit Twitter rate limit, will retry next week"
+          "🚫 Weekly hot projects hit Twitter rate limit, will retry next week",
         );
         return undefined;
       }
@@ -1645,9 +1637,7 @@ export class BotOrchestrator {
 
         // Check rate limits
         if (!stateManager.canPostTweet()) {
-          logger.info(
-            "📱 Rate limit reached, skipping remaining airdrop news"
-          );
+          logger.info("📱 Rate limit reached, skipping remaining airdrop news");
           break;
         }
 
@@ -1662,7 +1652,7 @@ export class BotOrchestrator {
             } catch (telegramError) {
               logger.warn(
                 `⚠️ Failed to post airdrop to Telegram:`,
-                telegramError
+                telegramError,
               );
             }
           }
@@ -1685,7 +1675,7 @@ export class BotOrchestrator {
 
           if (isRateLimitError) {
             logger.warn(
-              "⏳ Twitter rate limit (429) during airdrop posting - stopping cycle"
+              "⏳ Twitter rate limit (429) during airdrop posting - stopping cycle",
             );
             break;
           }
@@ -1716,9 +1706,8 @@ export class BotOrchestrator {
    */
   public async postWeeklyVolatileTokens(): Promise<string | undefined> {
     try {
-      const { weeklyVolatileTokensService } = await import(
-        "../services/reporting"
-      );
+      const { weeklyVolatileTokensService } =
+        await import("../services/reporting");
       const { TwitterApi } = await import("twitter-api-v2");
       const { config: twitterConfig } = await import("../config");
 
@@ -1727,7 +1716,7 @@ export class BotOrchestrator {
         !twitterConfig.twitter.consumerKey
       ) {
         logger.warn(
-          "⚠️ Twitter is not configured, skipping volatile tokens post"
+          "⚠️ Twitter is not configured, skipping volatile tokens post",
         );
         return undefined;
       }
@@ -1752,7 +1741,7 @@ export class BotOrchestrator {
         const fs = require("fs");
         if (fs.existsSync(result.imagePath)) {
           logger.info(
-            `📷 Uploading volatile tokens chart: ${result.imagePath}`
+            `📷 Uploading volatile tokens chart: ${result.imagePath}`,
           );
           const mediaId = await twitterClient.v1.uploadMedia(result.imagePath);
           tweetOptions.media = { media_ids: [mediaId] };
@@ -1767,13 +1756,13 @@ export class BotOrchestrator {
       await stateManager.incrementTweetCount();
 
       logger.info(
-        `✅ Weekly volatile tokens posted successfully to Twitter! Tweet ID: ${finalResult.data?.id}`
+        `✅ Weekly volatile tokens posted successfully to Twitter! Tweet ID: ${finalResult.data?.id}`,
       );
       logger.info(
         `📊 Featured ${result.tokens.length} tokens with avg volatility score: ${(
           result.tokens.reduce((sum, t) => sum + t.volatilityScore, 0) /
           result.tokens.length
-        ).toFixed(0)}`
+        ).toFixed(0)}`,
       );
 
       // Post to Telegram if enabled
@@ -1783,12 +1772,12 @@ export class BotOrchestrator {
           logger.info(`📱 Posting volatile tokens to Telegram channel...`);
           telegramMessageId = await telegramBot.postVolatileTokens(result);
           logger.info(
-            `✅ Volatile tokens posted to Telegram successfully (Message ID: ${telegramMessageId})`
+            `✅ Volatile tokens posted to Telegram successfully (Message ID: ${telegramMessageId})`,
           );
         } catch (telegramError) {
           logger.warn(
             `⚠️ Failed to post volatile tokens to Telegram:`,
-            telegramError
+            telegramError,
           );
         }
       }
@@ -1802,12 +1791,12 @@ export class BotOrchestrator {
             finalResult.data?.id,
             telegramMessageId,
             result.imagePath,
-            twitterConfig.referral.enabled
+            twitterConfig.referral.enabled,
           );
         } catch (dbError) {
           logger.warn(
             `⚠️ Failed to save volatile tokens to database:`,
-            dbError
+            dbError,
           );
         }
       }
@@ -1823,7 +1812,7 @@ export class BotOrchestrator {
         error.code === 429
       ) {
         logger.warn(
-          "⚠️ Rate limit reached for volatile tokens post. Will try again later."
+          "⚠️ Rate limit reached for volatile tokens post. Will try again later.",
         );
         return undefined;
       }
@@ -1844,9 +1833,8 @@ export class BotOrchestrator {
         return undefined;
       }
 
-      const { weeklyVolatileTokensService } = await import(
-        "../services/reporting"
-      );
+      const { weeklyVolatileTokensService } =
+        await import("../services/reporting");
 
       // Generate the weekly volatile tokens post
       const result =
@@ -1856,10 +1844,10 @@ export class BotOrchestrator {
       const messageId = await telegramBot.postVolatileTokens(result);
 
       logger.info(
-        `✅ Weekly volatile tokens posted to Telegram! Message ID: ${messageId}`
+        `✅ Weekly volatile tokens posted to Telegram! Message ID: ${messageId}`,
       );
       logger.info(
-        `📊 Featured ${result.tokens.length} tokens with total ${result.tokens.reduce((sum, t) => sum + t.totalSurges, 0)} surges`
+        `📊 Featured ${result.tokens.length} tokens with total ${result.tokens.reduce((sum, t) => sum + t.totalSurges, 0)} surges`,
       );
 
       // Save to database if enabled
@@ -1871,12 +1859,12 @@ export class BotOrchestrator {
             undefined,
             messageId,
             result.imagePath,
-            config.referral.enabled
+            config.referral.enabled,
           );
         } catch (dbError) {
           logger.warn(
             `⚠️ Failed to save volatile tokens to database:`,
-            dbError
+            dbError,
           );
         }
       }
@@ -1893,7 +1881,7 @@ export class BotOrchestrator {
    */
   public async generatePreview(
     surge: SurgeDetection,
-    analysis: AIAnalysis
+    analysis: AIAnalysis,
   ): Promise<TweetPreview> {
     try {
       logger.info(`🎨 Generating preview for ${surge.token.symbol}...`);
@@ -1943,10 +1931,10 @@ export class BotOrchestrator {
     console.log(`📊 Token: ${surge.token.name} (${surge.token.symbol})`);
     console.log(`💰 Price: $${surge.token.current_price.toLocaleString()}`);
     console.log(
-      `📈 Change: ${surge.direction === "up" ? "+" : ""}${surge.surgePercentage.toFixed(2)}% in ${surge.timeframe}`
+      `📈 Change: ${surge.direction === "up" ? "+" : ""}${surge.surgePercentage.toFixed(2)}% in ${surge.timeframe}`,
     );
     console.log(
-      `💎 Market Cap: $${(surge.token.market_cap / 1e6).toFixed(2)}M`
+      `💎 Market Cap: $${(surge.token.market_cap / 1e6).toFixed(2)}M`,
     );
     console.log();
 
@@ -1999,7 +1987,7 @@ export class BotOrchestrator {
       token?: string;
       forcePost?: boolean;
       autoApprove?: boolean; // Skip confirmation if true
-    } = {}
+    } = {},
   ): Promise<void> {
     const startTime = Date.now();
 
@@ -2025,7 +2013,7 @@ export class BotOrchestrator {
         const tokenData = priceData.find(
           (p) =>
             p.symbol.toLowerCase() === options.token!.toLowerCase() ||
-            p.id.toLowerCase() === options.token!.toLowerCase()
+            p.id.toLowerCase() === options.token!.toLowerCase(),
         );
 
         if (tokenData) {
@@ -2041,7 +2029,7 @@ export class BotOrchestrator {
           logger.info(`📌 Targeting specific token: ${tokenData.symbol}`);
         } else {
           logger.error(
-            `❌ Token ${options.token} not found in current price data`
+            `❌ Token ${options.token} not found in current price data`,
           );
           return;
         }
@@ -2055,7 +2043,7 @@ export class BotOrchestrator {
           const sortedTokens = priceData
             .sort(
               (a, b) =>
-                Math.abs(b.price_change_1h) - Math.abs(a.price_change_1h)
+                Math.abs(b.price_change_1h) - Math.abs(a.price_change_1h),
             )
             .slice(0, 10);
 
@@ -2066,7 +2054,7 @@ export class BotOrchestrator {
               stateManager.isDuplicateSurge(
                 token.symbol,
                 Math.abs(token.price_change_1h),
-                direction
+                direction,
               )
             ) {
               continue;
@@ -2093,7 +2081,7 @@ export class BotOrchestrator {
 
       // Step 3: Generate AI analysis
       logger.info(
-        `🤖 Generating AI analysis for ${targetSurge.token.symbol}...`
+        `🤖 Generating AI analysis for ${targetSurge.token.symbol}...`,
       );
       const analysis = await aiAnalyzer.analyzeSurge(targetSurge, "enhanced");
 
@@ -2105,12 +2093,12 @@ export class BotOrchestrator {
       // Step 5: Wait for user confirmation (unless auto-approved)
       if (!options.autoApprove) {
         console.log(
-          "❓ Would you like to post this tweet? (Run with --approve to post)"
+          "❓ Would you like to post this tweet? (Run with --approve to post)",
         );
         console.log(
           "   Command: npm run start post -- --token=" +
             targetSurge.token.symbol +
-            " --approve"
+            " --approve",
         );
         console.log();
         logger.info("⏸️  Preview generated. Use --approve flag to post.");
@@ -2123,21 +2111,21 @@ export class BotOrchestrator {
       // Security check (unless forced)
       if (!options.forcePost) {
         logger.info(
-          `🔍 Running security check for ${targetSurge.token.symbol}...`
+          `🔍 Running security check for ${targetSurge.token.symbol}...`,
         );
         const tokenInfo = tokenSecurityChecker.extractTokenInfo(
-          targetSurge.token
+          targetSurge.token,
         );
 
         if (tokenInfo) {
           const securityResult = await tokenSecurityChecker.checkTokenSecurity(
             tokenInfo.network,
-            tokenInfo.address
+            tokenInfo.address,
           );
 
           tokenSecurityChecker.logSecurityCheck(
             targetSurge.token.symbol,
-            securityResult
+            securityResult,
           );
 
           if (
@@ -2145,7 +2133,7 @@ export class BotOrchestrator {
             !tokenSecurityChecker.isTokenSafe(securityResult)
           ) {
             logger.error(
-              `🚨 SCAM DETECTED: Cannot post ${targetSurge.token.symbol} - Risk Level: ${securityResult.riskLevel}`
+              `🚨 SCAM DETECTED: Cannot post ${targetSurge.token.symbol} - Risk Level: ${securityResult.riskLevel}`,
             );
             logger.error(`   Warnings: ${securityResult.warnings.join(", ")}`);
             return;
@@ -2153,7 +2141,7 @@ export class BotOrchestrator {
 
           if (securityResult) {
             logger.info(
-              `✅ Security check passed for ${targetSurge.token.symbol} (Risk: ${securityResult.riskLevel})`
+              `✅ Security check passed for ${targetSurge.token.symbol} (Risk: ${securityResult.riskLevel})`,
             );
           }
         }
@@ -2163,7 +2151,7 @@ export class BotOrchestrator {
       const tweetId = await twitterBot.postSurgeTweet(
         targetSurge,
         analysis,
-        preview.statCardPath // Include the stat card image
+        preview.statCardPath, // Include the stat card image
       );
 
       logger.info(`✅ Tweet posted successfully! Tweet ID: ${tweetId}`);
@@ -2172,20 +2160,20 @@ export class BotOrchestrator {
       if (config.telegram.enabled) {
         try {
           logger.info(
-            `📱 Posting to Telegram channel for ${targetSurge.token.symbol}...`
+            `📱 Posting to Telegram channel for ${targetSurge.token.symbol}...`,
           );
           const telegramMessageId = await telegramBot.postSurgeAlert(
             targetSurge,
             analysis,
-            preview.statCardPath // Use the same stat card image
+            preview.statCardPath, // Use the same stat card image
           );
           logger.info(
-            `✅ Telegram alert posted successfully (Message ID: ${telegramMessageId})`
+            `✅ Telegram alert posted successfully (Message ID: ${telegramMessageId})`,
           );
         } catch (telegramError) {
           logger.warn(
             `⚠️ Failed to post to Telegram for ${targetSurge.token.symbol}:`,
-            telegramError
+            telegramError,
           );
         }
       }
@@ -2194,19 +2182,19 @@ export class BotOrchestrator {
         targetSurge.token.symbol,
         targetSurge.surgePercentage,
         tweetId,
-        targetSurge.direction
+        targetSurge.direction,
       );
       await stateManager.incrementTweetCount();
 
       const duration = Date.now() - startTime;
       logger.info(
-        `✅ Manual post completed in ${duration}ms! Tweet ID: ${tweetId}`
+        `✅ Manual post completed in ${duration}ms! Tweet ID: ${tweetId}`,
       );
       console.log();
       console.log(
         "🎉 SUCCESS! Posted to Twitter" +
           (config.telegram.enabled ? " and Telegram" : "") +
-          " with stat card."
+          " with stat card.",
       );
       console.log(`🔗 Tweet ID: ${tweetId}`);
       console.log();
