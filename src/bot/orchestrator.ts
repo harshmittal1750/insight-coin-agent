@@ -1,18 +1,18 @@
-import { enhancedPriceFetcher } from "../services/enhancedPriceFetcher";
-import { surgeDetector } from "../services/surgeDetector";
-import { aiAnalyzer } from "../services/aiAnalyzer";
-import { twitterBot } from "../services/twitterBot";
-import { telegramBot } from "../services/telegramBot";
-import { stateManager } from "../services/stateManager";
-import { featureManager } from "../services/featureManager";
-import { tokenSecurityChecker } from "../services/tokenSecurityChecker";
+import { enhancedPriceFetcher } from "../services/market-data";
+import { surgeDetector } from "../services/detection";
+import { aiAnalyzer } from "../services/detection";
+import { twitterBot } from "../services/social";
+import { telegramBot } from "../services/social";
+import { stateManager } from "../services/state";
+import { featureManager } from "../services/detection";
+import { tokenSecurityChecker } from "../services/security";
 import {
   contractVerifier,
   ContractVerifier,
-} from "../services/contractVerifier";
-import { statCardGenerator } from "../services/statCardGenerator";
+} from "../services/security";
+import { statCardGenerator } from "../services/social";
 import { databaseService } from "../services/database";
-import { postDatabase } from "../services/postDatabase";
+import { postDatabase } from "../services/database";
 import { config } from "../config";
 import {
   logger,
@@ -1200,7 +1200,7 @@ export class BotOrchestrator {
       }
 
       // Step 2: Import featureManager and get features by type
-      const { featureManager } = await import("../services/featureManager");
+      const { featureManager } = await import("../services/detection");
       const detectedFeatures = await featureManager.getFeaturesByType(
         options.featureType as any,
         priceData
@@ -1263,7 +1263,7 @@ export class BotOrchestrator {
       }
 
       // Step 5: Generate analysis and post
-      const { aiAnalyzer } = await import("../services/aiAnalyzer");
+      const { aiAnalyzer } = await import("../services/detection");
 
       // Convert feature to surge-like format for existing AI analyzer
       const surgeData = this.convertFeatureToSurgeFormat(targetFeature);
@@ -1442,7 +1442,7 @@ export class BotOrchestrator {
       }
 
       const { weeklyHotProjectsService } = await import(
-        "../services/weeklyHotProjectsService"
+        "../services/reporting"
       );
 
       // Generate the weekly hot projects post
@@ -1504,7 +1504,7 @@ export class BotOrchestrator {
       }
 
       const { weeklyHotProjectsService } = await import(
-        "../services/weeklyHotProjectsService"
+        "../services/reporting"
       );
       const { TwitterApi } = await import("twitter-api-v2");
       const { config } = await import("../config");
@@ -1623,7 +1623,7 @@ export class BotOrchestrator {
   public async postWeeklyVolatileTokens(): Promise<string | undefined> {
     try {
       const { weeklyVolatileTokensService } = await import(
-        "../services/weeklyVolatileTokensService"
+        "../services/reporting"
       );
       const { TwitterApi } = await import("twitter-api-v2");
       const { config: twitterConfig } = await import("../config");
@@ -1751,7 +1751,7 @@ export class BotOrchestrator {
       }
 
       const { weeklyVolatileTokensService } = await import(
-        "../services/weeklyVolatileTokensService"
+        "../services/reporting"
       );
 
       // Generate the weekly volatile tokens post
@@ -1813,7 +1813,7 @@ export class BotOrchestrator {
       });
 
       // Generate tweet content (using the same logic as twitterBot)
-      const { twitterBot } = await import("../services/twitterBot");
+      const { twitterBot } = await import("../services/social");
       const tweetData = await (
         twitterBot as any
       ).generateHighQualityTweetContent(surge, analysis);

@@ -4,10 +4,10 @@ import {
   AIAnalysis,
   OpenAIAPIError,
   OpenAIPromptData,
-} from "../types";
-import { config } from "../config";
-import { logger, logAPIError } from "../utils/logger";
-import { getEnhancedTokenInfo, isLikelyMemecoin } from "../utils/tokenUtils";
+} from "../../types";
+import { config } from "../../config";
+import { logger, logAPIError } from "../../utils/logger";
+import { getEnhancedTokenInfo, isLikelyMemecoin } from "../../utils/tokenUtils";
 
 export class AIAnalyzer {
   private readonly openai: OpenAI;

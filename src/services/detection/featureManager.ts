@@ -3,11 +3,11 @@ import {
   FeatureType,
   PriceSurgeFeature,
   PriceData,
-} from "../types";
-import { config } from "../config";
-import { logger } from "../utils/logger";
+} from "../../types";
+import { config } from "../../config";
+import { logger } from "../../utils/logger";
 import { surgeDetector } from "./surgeDetector";
-import { stateManager } from "./stateManager";
+import { stateManager } from "../state/stateManager";
 
 export class FeatureManager {
   /**

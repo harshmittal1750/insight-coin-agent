@@ -1,6 +1,6 @@
-import { PriceData, SurgeDetection } from "../types";
-import { config } from "../config";
-import { logger, logSurgeDetected } from "../utils/logger";
+import { PriceData, SurgeDetection } from "../../types";
+import { config } from "../../config";
+import { logger, logSurgeDetected } from "../../utils/logger";
 
 export class SurgeDetector {
   private readonly positiveThresholds = {

@@ -1,7 +1,7 @@
 import TelegramBot from "node-telegram-bot-api";
-import { SurgeDetection, AIAnalysis, TelegramAPIError } from "../types";
-import { config } from "../config";
-import { logger, logAPIError } from "../utils/logger";
+import { SurgeDetection, AIAnalysis, TelegramAPIError } from "../../types";
+import { config } from "../../config";
+import { logger, logAPIError } from "../../utils/logger";
 import {
   getEnhancedTokenInfo,
   getNetworkEmoji,
@@ -12,10 +12,10 @@ import {
   shortenAddress,
   isLikelyMemecoin,
   getSurgeTypeDetailed,
-} from "../utils/tokenUtils";
+} from "../../utils/tokenUtils";
 import * as fs from "fs";
-import { WeeklyHotProjectsResult } from "./weeklyHotProjectsService";
-import { fundingRateService } from "./fundingRateService";
+import { WeeklyHotProjectsResult } from "../reporting/weeklyHotProjectsService";
+import { fundingRateService } from "../market-data/fundingRateService";
 
 export class TelegramBotService {
   private readonly bot: TelegramBot;

@@ -5,9 +5,9 @@ import {
   AIAnalysis,
   FeatureType,
   PriceData,
-} from "../types";
-import { logger } from "../utils/logger";
-import { databaseService } from "./database";
+} from "../../types";
+import { logger } from "../../utils/logger";
+import { databaseService } from "./connection";
 
 /**
  * Post Database Service

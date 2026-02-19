@@ -1,9 +1,9 @@
 import { createCanvas, CanvasRenderingContext2D, loadImage } from "canvas";
 import { writeFileSync, mkdirSync, existsSync } from "fs";
 import { join } from "path";
-import { logger } from "../utils/logger";
-import { enhancedPriceFetcher } from "./enhancedPriceFetcher";
-import { PriceData } from "../types";
+import { logger } from "../../utils/logger";
+import { enhancedPriceFetcher } from "../market-data/enhancedPriceFetcher";
+import { PriceData } from "../../types";
 import fetch from "node-fetch";
 
 export interface HotProject {

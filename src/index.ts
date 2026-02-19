@@ -123,7 +123,7 @@ class CryptoSurgeBot {
           );
           try {
             // Check if we already posted today
-            const { stateManager } = await import("./services/stateManager");
+            const { stateManager } = await import("./services/state");
 
             // If not posted today and we can post, try the weekly post
             if (
@@ -473,9 +473,9 @@ class CryptoSurgeBot {
 
     try {
       const { enhancedPriceFetcher } = await import(
-        "./services/enhancedPriceFetcher"
+        "./services/market-data"
       );
-      const { geckoTerminalAPI } = await import("./services/geckoTerminalApi");
+      const { geckoTerminalAPI } = await import("./services/market-data");
 
       // Get some enhanced token data for testing
       console.log("🔍 Fetching test tokens...");
@@ -560,7 +560,7 @@ async function main(): Promise<void> {
       bot.displayStatus();
 
       // Also show detailed state information
-      const { stateManager } = await import("./services/stateManager");
+      const { stateManager } = await import("./services/state");
       const state = stateManager.getState();
       const rateLimitStatus = stateManager.getTwitterRateLimitStatus();
 
@@ -790,7 +790,7 @@ async function main(): Promise<void> {
       logger.info("🔄 Forcing daily reset...");
       try {
         await botOrchestrator.initialize();
-        const { stateManager } = await import("./services/stateManager");
+        const { stateManager } = await import("./services/state");
         await stateManager.forceDailyReset();
         logger.info("✅ Daily reset completed successfully");
       } catch (error) {
@@ -804,7 +804,7 @@ async function main(): Promise<void> {
       logger.info("🕐 Forcing hourly reset...");
       try {
         await botOrchestrator.initialize();
-        const { stateManager } = await import("./services/stateManager");
+        const { stateManager } = await import("./services/state");
         await stateManager.forceHourlyReset();
         logger.info("✅ Hourly reset completed successfully");
       } catch (error) {

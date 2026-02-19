@@ -1,6 +1,6 @@
 import axios, { AxiosInstance } from "axios";
-import { logger } from "../utils/logger";
-import { PriceData } from "../types";
+import { logger } from "../../utils/logger";
+import { PriceData } from "../../types";
 
 // GoPlus Labs API Response Types
 export interface TokenSecurityResponse {

@@ -1,6 +1,6 @@
 import axios, { AxiosResponse } from "axios";
-import { logger } from "../utils/logger";
-import { config } from "../config";
+import { logger } from "../../utils/logger";
+import { config } from "../../config";
 
 // Chain ID mappings for Etherscan API v2
 export const CHAIN_CONFIGS = {

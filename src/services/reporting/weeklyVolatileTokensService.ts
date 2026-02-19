@@ -1,9 +1,9 @@
 import { createCanvas, CanvasRenderingContext2D, loadImage } from "canvas";
 import { writeFileSync, mkdirSync, existsSync } from "fs";
 import { join } from "path";
-import { logger } from "../utils/logger";
-import { PostModel, TokenHistoryModel } from "./models";
-import { databaseService } from "./database";
+import { logger } from "../../utils/logger";
+import { PostModel, TokenHistoryModel } from "../database/models";
+import { databaseService } from "../database/connection";
 import { subDays, startOfDay, endOfDay } from "date-fns";
 
 export interface VolatileToken {

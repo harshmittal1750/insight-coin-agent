@@ -1,4 +1,4 @@
-import { logger } from "../utils/logger";
+import { logger } from "../../utils/logger";
 import axios from "axios";
 
 export interface FundingRateSource {

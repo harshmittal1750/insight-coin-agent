@@ -130,7 +130,7 @@ export async function getTokenContractAddress(
   if (isEvmNetwork(network) && enhancedInfo.pool_address) {
     try {
       // Import geckoTerminalAPI to get pool info
-      const { geckoTerminalAPI } = await import("../services/geckoTerminalApi");
+      const { geckoTerminalAPI } = await import("../services/market-data");
       const poolInfo = await geckoTerminalAPI.getPoolInfo(
         network,
         enhancedInfo.pool_address

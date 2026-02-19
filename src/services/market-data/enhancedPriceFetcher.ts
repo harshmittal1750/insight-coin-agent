@@ -1,7 +1,7 @@
 import { geckoTerminalAPI, EnhancedTokenData } from "./geckoTerminalApi";
 import { priceFetcher } from "./priceFetcher";
-import { PriceData } from "../types";
-import { logger } from "../utils/logger";
+import { PriceData } from "../../types";
+import { logger } from "../../utils/logger";
 
 export interface TokenDiscoveryOptions {
   includeTrending?: boolean;

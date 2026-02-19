@@ -1,7 +1,7 @@
 import axios, { AxiosResponse } from "axios";
-import { PriceData, CoinGeckoResponse, CryptoAPIError } from "../types";
-import { config } from "../config";
-import { logger, logAPIError } from "../utils/logger";
+import { PriceData, CoinGeckoResponse, CryptoAPIError } from "../../types";
+import { config } from "../../config";
+import { logger, logAPIError } from "../../utils/logger";
 
 export class PriceFetcher {
   private readonly baseUrl: string;

@@ -4,9 +4,9 @@ import {
   AIAnalysis,
   TweetData,
   TwitterAPIError,
-} from "../types";
-import { config } from "../config";
-import { logger, logAPIError, logTweetPosted } from "../utils/logger";
+} from "../../types";
+import { config } from "../../config";
+import { logger, logAPIError, logTweetPosted } from "../../utils/logger";
 import {
   getEnhancedTokenInfo,
   getNetworkEmoji,
@@ -18,8 +18,8 @@ import {
   isLikelyMemecoin,
   getTokenQualityScore,
   getSurgeTypeDetailed,
-} from "../utils/tokenUtils";
-import { fundingRateService } from "./fundingRateService";
+} from "../../utils/tokenUtils";
+import { fundingRateService } from "../market-data/fundingRateService";
 
 export class TwitterBot {
   private readonly twitterClient: TwitterApi;
@@ -184,7 +184,7 @@ export class TwitterBot {
 
         // Import token utilities
         const { getTokenContractAddress, isEvmNetwork } = await import(
-          "../utils/tokenUtils"
+          "../../utils/tokenUtils"
         );
 
         if (enhancedInfo.network && isEvmNetwork(enhancedInfo.network)) {

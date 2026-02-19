@@ -1,8 +1,8 @@
 import { createCanvas, loadImage, registerFont, Canvas } from "canvas";
 import * as fs from "fs/promises";
 import * as path from "path";
-import { SurgeDetection, AIAnalysis } from "../types";
-import { logger } from "../utils/logger";
+import { SurgeDetection, AIAnalysis } from "../../types";
+import { logger } from "../../utils/logger";
 import {
   formatPrice,
   formatMarketCap,
@@ -10,7 +10,7 @@ import {
   getNetworkDisplayName,
   getEnhancedTokenInfo,
   getSurgeTypeDetailed,
-} from "../utils/tokenUtils";
+} from "../../utils/tokenUtils";
 
 export interface StatCardOptions {
   surge: SurgeDetection;

@@ -1,5 +1,5 @@
 import mongoose, { Schema, Model } from "mongoose";
-import { PostRecord, AnalyticsRecord, TokenHistoryRecord } from "../types";
+import { PostRecord, AnalyticsRecord, TokenHistoryRecord } from "../../types";
 
 /**
  * Post Record Schema
