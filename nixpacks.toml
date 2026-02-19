@@ -1,7 +1,7 @@
 [phases.setup]
 nixPkgs = [
-    'nodejs-18_x',
-    'npm-9_x',
+    'nodejs_20',
+    'npm-10_x',
     'python3',
     'cairo',
     'pango',
