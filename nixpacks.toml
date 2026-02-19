@@ -12,7 +12,7 @@ nixPkgs = [
 ]
 
 [phases.install]
-cmds = ['npm ci --production || npm install --production']
+cmds = ['npm ci || npm install']
 
 [phases.build]
 cmds = ['npm run build']

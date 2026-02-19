@@ -3,6 +3,7 @@
 import * as cron from "node-cron";
 import { botOrchestrator } from "./bot/orchestrator";
 import { config } from "./config";
+import { ProcessedSurge } from "./types";
 import { logger, logBotStarted, logBotStopped } from "./utils/logger";
 
 /**
@@ -599,7 +600,7 @@ async function main(): Promise<void> {
 
       if (state.processedSurges.length > 0) {
         logger.info("\n📋 Recent processed surges:");
-        state.processedSurges.slice(-5).forEach((surge, index) => {
+        state.processedSurges.slice(-5).forEach((surge: ProcessedSurge, idx: number) => {
           const direction =
             surge.direction === "up"
               ? "🚀"

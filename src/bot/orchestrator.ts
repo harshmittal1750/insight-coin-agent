@@ -25,6 +25,7 @@ import {
   FeatureType,
   PriceData,
   TweetPreview,
+  ProcessedSurge,
 } from "../types";
 
 export class BotOrchestrator {
@@ -369,8 +370,8 @@ export class BotOrchestrator {
     for (const surge of surges) {
       const recentSurges = stateManager
         .getState()
-        .processedSurges.filter((ps) => ps.tokenSymbol === surge.token.symbol)
-        .filter((ps) => {
+        .processedSurges.filter((ps: ProcessedSurge) => ps.tokenSymbol === surge.token.symbol)
+        .filter((ps: ProcessedSurge) => {
           const hoursAgo =
             (Date.now() - ps.timestamp.getTime()) / (1000 * 60 * 60);
           return hoursAgo < 6; // Look at last 6 hours
@@ -383,7 +384,7 @@ export class BotOrchestrator {
 
       // Check if this surge is significantly larger than recent ones
       const maxRecentMagnitude = Math.max(
-        ...recentSurges.map((rs) => Math.abs(rs.surgePercentage || 0)),
+        ...recentSurges.map((rs: ProcessedSurge) => Math.abs(rs.surgePercentage || 0)),
       );
       const currentMagnitude = Math.abs(surge.surgePercentage);
 
@@ -1117,7 +1118,7 @@ export class BotOrchestrator {
       );
 
       const oldSurges = state.processedSurges.filter(
-        (surge) => surge.timestamp < cutoffTime,
+        (surge: ProcessedSurge) => surge.timestamp < cutoffTime,
       );
 
       if (oldSurges.length > 0) {
