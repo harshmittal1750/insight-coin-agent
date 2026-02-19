@@ -370,7 +370,9 @@ export class BotOrchestrator {
     for (const surge of surges) {
       const recentSurges = stateManager
         .getState()
-        .processedSurges.filter((ps: ProcessedSurge) => ps.tokenSymbol === surge.token.symbol)
+        .processedSurges.filter(
+          (ps: ProcessedSurge) => ps.tokenSymbol === surge.token.symbol,
+        )
         .filter((ps: ProcessedSurge) => {
           const hoursAgo =
             (Date.now() - ps.timestamp.getTime()) / (1000 * 60 * 60);
@@ -384,7 +386,9 @@ export class BotOrchestrator {
 
       // Check if this surge is significantly larger than recent ones
       const maxRecentMagnitude = Math.max(
-        ...recentSurges.map((rs: ProcessedSurge) => Math.abs(rs.surgePercentage || 0)),
+        ...recentSurges.map((rs: ProcessedSurge) =>
+          Math.abs(rs.surgePercentage || 0),
+        ),
       );
       const currentMagnitude = Math.abs(surge.surgePercentage);
 

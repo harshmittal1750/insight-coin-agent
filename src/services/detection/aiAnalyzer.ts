@@ -28,7 +28,7 @@ export class AIAnalyzer {
    */
   public async analyzeSurge(
     surge: SurgeDetection,
-    mode: "basic" | "enhanced" = "enhanced"
+    mode: "basic" | "enhanced" = "enhanced",
   ): Promise<AIAnalysis> {
     try {
       logger.info(`Analyzing ${surge.token.symbol} surge with AI`);
@@ -43,7 +43,7 @@ export class AIAnalyzer {
           marketCap: surge.token.market_cap,
         },
         mode,
-        surge
+        surge,
       );
 
       const completion = await this.openai.chat.completions.create({
@@ -86,12 +86,12 @@ export class AIAnalyzer {
         ) {
           logger.warn(`🤖 OpenAI rate limit exceeded: ${error.message}`);
           throw new OpenAIAPIError(
-            `OpenAI rate limit exceeded: ${error.message}`
+            `OpenAI rate limit exceeded: ${error.message}`,
           );
         } else if (error.message.includes("insufficient_quota")) {
           logger.error(`🤖 OpenAI quota insufficient: ${error.message}`);
           throw new OpenAIAPIError(
-            `OpenAI quota insufficient: ${error.message}`
+            `OpenAI quota insufficient: ${error.message}`,
           );
         }
 
@@ -113,7 +113,7 @@ export class AIAnalyzer {
   private createAnalysisPrompt(
     data: OpenAIPromptData,
     mode: "basic" | "enhanced",
-    surge: SurgeDetection
+    surge: SurgeDetection,
   ): string {
     // Get enhanced token information
     const enhancedInfo = getEnhancedTokenInfo(surge.token);
@@ -238,12 +238,12 @@ Avoid:
       return {
         summary: parsed.summary.trim(),
         potentialReasons: parsed.potentialReasons.map((reason: string) =>
-          reason.trim()
+          reason.trim(),
         ),
         sentiment: parsed.sentiment,
         riskLevel: parsed.riskLevel,
         keyTakeaways: parsed.keyTakeaways.map((takeaway: string) =>
-          takeaway.trim()
+          takeaway.trim(),
         ),
         confidence,
       };
@@ -252,7 +252,7 @@ Avoid:
       throw new OpenAIAPIError(
         `Failed to parse AI response: ${
           error instanceof Error ? error.message : error
-        }`
+        }`,
       );
     }
   }
@@ -276,7 +276,7 @@ Avoid:
       summary: `${
         surge.token.symbol
       } experienced a ${percentageCategory} ${surge.surgePercentage.toFixed(
-        2
+        2,
       )}% price increase in ${surge.timeframe}.`,
       potentialReasons: [
         "Increased market demand",
@@ -304,7 +304,7 @@ Avoid:
    * @returns Array of analyses corresponding to each surge
    */
   public async batchAnalyzeSurges(
-    surges: SurgeDetection[]
+    surges: SurgeDetection[],
   ): Promise<AIAnalysis[]> {
     const analyses: AIAnalysis[] = [];
 
