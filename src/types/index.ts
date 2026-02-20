@@ -287,6 +287,28 @@ export interface BotState {
   tweetsThisHour: number; // Track hourly tweets
   hourlyResetTimestamp: Date; // Hourly reset timestamp
   postedAirdropIds: string[]; // Track posted airdrop news IDs to prevent duplicates
+  lastDepegAlerts: Record<string, number>; // stablecoin id -> last alert timestamp (ms)
+  volumeHistory: Record<string, number[]>; // token id -> rolling volume readings
+  lastVolumeSpikeAlerts: Record<string, number>; // token id -> last alert timestamp (ms)
+}
+
+// Stablecoin depeg alert data
+export interface DepegAlert {
+  symbol: string;
+  name: string;
+  coinId: string;
+  currentPrice: number;
+  deviationPercent: number; // e.g., -0.7 means 0.7% below peg
+  direction: "above" | "below";
+}
+
+// Volume spike alert data
+export interface VolumeSpikeAlert {
+  token: PriceData;
+  currentVolume: number;
+  averageVolume: number;
+  spikeMultiplier: number; // e.g., 3.5 means 3.5x average
+  priceChange24h: number;
 }
 
 // API Response types

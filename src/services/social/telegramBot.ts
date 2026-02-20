@@ -4,6 +4,8 @@ import {
   AIAnalysis,
   TelegramAPIError,
   AirdropNewsItem,
+  DepegAlert,
+  VolumeSpikeAlert,
 } from "../../types";
 import { config } from "../../config";
 import { logger, logAPIError } from "../../utils/logger";
@@ -563,6 +565,65 @@ export class TelegramBotService {
       logAPIError("Telegram Test Message", error as Error);
       return false;
     }
+  }
+
+  /**
+   * Post a stablecoin depeg alert to Telegram
+   */
+  public async postDepegAlert(alert: DepegAlert): Promise<number> {
+    try {
+      const sign = alert.deviationPercent > 0 ? "+" : "";
+      const direction = alert.direction === "above" ? "above" : "below";
+
+      let message = `<b>DEPEG ALERT - $${alert.symbol}</b>\n\n`;
+      message += `${alert.name} trading at <b>$${alert.currentPrice.toFixed(4)}</b>\n`;
+      message += `${sign}${alert.deviationPercent.toFixed(2)}% ${direction} peg\n\n`;
+      message += `This is unusual. Monitor closely.\n\n`;
+      message += `#${alert.symbol} #Stablecoin #Depeg`;
+
+      const result = await this.bot.sendMessage(this.channelId, message, {
+        parse_mode: "HTML",
+      });
+
+      logger.info(`Depeg alert sent to Telegram: ${alert.symbol}`);
+      return result.message_id;
+    } catch (error) {
+      logAPIError("Telegram Depeg Alert", error as Error);
+      throw error;
+    }
+  }
+
+  /**
+   * Post a volume spike alert to Telegram
+   */
+  public async postVolumeSpikeAlert(alert: VolumeSpikeAlert): Promise<number> {
+    try {
+      const symbol = alert.token.symbol.toUpperCase();
+      const sign = alert.priceChange24h >= 0 ? "+" : "";
+
+      let message = `<b>VOLUME SPIKE - $${symbol}</b>\n\n`;
+      message += `24h Volume: <b>$${this.formatVolume(alert.currentVolume)}</b> (${alert.spikeMultiplier.toFixed(1)}x average)\n`;
+      message += `Price: <b>$${formatPrice(alert.token.current_price)}</b> (${sign}${alert.priceChange24h.toFixed(1)}%)\n\n`;
+      message += `Unusual activity detected.\n\n`;
+      message += `#${symbol} #VolumeSpike #Crypto`;
+
+      const result = await this.bot.sendMessage(this.channelId, message, {
+        parse_mode: "HTML",
+      });
+
+      logger.info(`Volume spike alert sent to Telegram: ${symbol}`);
+      return result.message_id;
+    } catch (error) {
+      logAPIError("Telegram Volume Spike Alert", error as Error);
+      throw error;
+    }
+  }
+
+  private formatVolume(volume: number): string {
+    if (volume >= 1e9) return `${(volume / 1e9).toFixed(1)}B`;
+    if (volume >= 1e6) return `${(volume / 1e6).toFixed(1)}M`;
+    if (volume >= 1e3) return `${(volume / 1e3).toFixed(1)}K`;
+    return volume.toFixed(0);
   }
 }
 

@@ -532,6 +532,39 @@ export class StateManager {
     logger.info(`📝 Recorded posted airdrop news: ${newsId}`);
   }
 
+  // --- Depeg alert state ---
+
+  public getLastDepegAlerts(): Record<string, number> {
+    return this.state.lastDepegAlerts;
+  }
+
+  public async recordDepegAlert(coinId: string): Promise<void> {
+    this.state.lastDepegAlerts[coinId] = Date.now();
+    await this.saveState();
+  }
+
+  // --- Volume spike state ---
+
+  public getVolumeHistory(): Record<string, number[]> {
+    return this.state.volumeHistory;
+  }
+
+  public getLastVolumeSpikeAlerts(): Record<string, number> {
+    return this.state.lastVolumeSpikeAlerts;
+  }
+
+  public async updateVolumeHistory(
+    history: Record<string, number[]>
+  ): Promise<void> {
+    this.state.volumeHistory = history;
+    await this.saveState();
+  }
+
+  public async recordVolumeSpikeAlert(tokenId: string): Promise<void> {
+    this.state.lastVolumeSpikeAlerts[tokenId] = Date.now();
+    await this.saveState();
+  }
+
   /**
    * Clear old processed surges to prevent memory bloat
    */
@@ -603,6 +636,9 @@ export class StateManager {
         },
         tweetsThisHour: parsedState.tweetsThisHour || 0,
         postedAirdropIds: parsedState.postedAirdropIds || [],
+        lastDepegAlerts: parsedState.lastDepegAlerts || {},
+        volumeHistory: parsedState.volumeHistory || {},
+        lastVolumeSpikeAlerts: parsedState.lastVolumeSpikeAlerts || {},
       };
 
       logger.info(
@@ -679,6 +715,9 @@ export class StateManager {
       tweetsThisHour: 0,
       hourlyResetTimestamp: nextHour,
       postedAirdropIds: [],
+      lastDepegAlerts: {},
+      volumeHistory: {},
+      lastVolumeSpikeAlerts: {},
     };
   }
 

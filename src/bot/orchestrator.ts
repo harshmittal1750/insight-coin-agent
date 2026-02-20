@@ -26,6 +26,8 @@ import {
   PriceData,
   TweetPreview,
   ProcessedSurge,
+  DepegAlert,
+  VolumeSpikeAlert,
 } from "../types";
 
 export class BotOrchestrator {
@@ -140,6 +142,13 @@ export class BotOrchestrator {
         return;
       }
 
+      // Step 1b: Run volume spike detection (piggyback on fetched price data)
+      try {
+        await this.executeVolumeSpikeCheck(priceData);
+      } catch (volumeError) {
+        logger.warn("Volume spike check failed (non-critical):", volumeError);
+      }
+
       // Step 2: Detect surges
       const rawSurges = surgeDetector.detectSurges(priceData);
       surgesFound = rawSurges.length;
@@ -149,7 +158,7 @@ export class BotOrchestrator {
       );
 
       if (rawSurges.length === 0) {
-        logger.info("❌ No surges detected in this cycle");
+        logger.info("No surges detected in this cycle");
         return;
       }
 
@@ -2206,6 +2215,112 @@ export class BotOrchestrator {
     } catch (error) {
       logger.error("❌ Manual posting with preview failed:", error);
       throw error;
+    }
+  }
+  /**
+   * Check for stablecoin depegs and post alerts
+   */
+  public async executeStablecoinCheck(): Promise<void> {
+    try {
+      logger.info("Checking stablecoin prices for depegs...");
+
+      const { stablecoinMonitor } = await import("../services/detection");
+      const lastAlerts = stateManager.getLastDepegAlerts();
+      const alerts = await stablecoinMonitor.checkForDepegs(lastAlerts);
+
+      if (alerts.length === 0) {
+        logger.info("No stablecoin depegs detected");
+        return;
+      }
+
+      for (const alert of alerts) {
+        if (!stateManager.canPostTweet()) {
+          logger.info("Rate limit reached, skipping remaining depeg alerts");
+          break;
+        }
+
+        try {
+          await twitterBot.postDepegTweet(alert);
+
+          if (config.telegram.enabled) {
+            try {
+              await telegramBot.postDepegAlert(alert);
+            } catch (telegramError) {
+              logger.warn("Failed to post depeg alert to Telegram:", telegramError);
+            }
+          }
+
+          await stateManager.recordDepegAlert(alert.coinId);
+          await stateManager.incrementTweetCount();
+        } catch (error: any) {
+          if (error?.code === 429 || error?.message?.includes("429")) {
+            logger.warn("Twitter rate limit hit during depeg alert");
+            break;
+          }
+          logger.error(`Failed to post depeg alert for ${alert.symbol}:`, error);
+        }
+      }
+    } catch (error) {
+      logger.error("Error in stablecoin check cycle:", error);
+    }
+  }
+
+  /**
+   * Check for volume spikes in the current price data
+   */
+  public async executeVolumeSpikeCheck(tokens: PriceData[]): Promise<void> {
+    try {
+      logger.info("Checking for volume spikes...");
+
+      const { volumeSpikeDetector } = await import("../services/detection");
+      const volumeHistory = stateManager.getVolumeHistory();
+      const lastAlerts = stateManager.getLastVolumeSpikeAlerts();
+
+      const { alerts, updatedHistory } = volumeSpikeDetector.detectSpikes(
+        tokens,
+        volumeHistory,
+        lastAlerts
+      );
+
+      // Always save updated history (even if no alerts)
+      await stateManager.updateVolumeHistory(updatedHistory);
+
+      if (alerts.length === 0) {
+        logger.info("No volume spikes detected");
+        return;
+      }
+
+      logger.info(`Found ${alerts.length} volume spike(s)`);
+
+      for (const alert of alerts) {
+        if (!stateManager.canPostTweet()) {
+          logger.info("Rate limit reached, skipping remaining volume spikes");
+          break;
+        }
+
+        try {
+          await twitterBot.postVolumeSpiketweet(alert);
+
+          if (config.telegram.enabled) {
+            try {
+              await telegramBot.postVolumeSpikeAlert(alert);
+            } catch (telegramError) {
+              logger.warn("Failed to post volume spike to Telegram:", telegramError);
+            }
+          }
+
+          await stateManager.recordVolumeSpikeAlert(alert.token.id);
+          await stateManager.incrementTweetCount();
+        } catch (error: any) {
+          if (error?.code === 429 || error?.message?.includes("429")) {
+            logger.warn("Twitter rate limit hit during volume spike alert");
+            break;
+          }
+          logger.error(`Failed to post volume spike for ${alert.token.symbol}:`, error);
+        }
+      }
+    } catch (error) {
+      logger.error("Error in volume spike check:", error);
     }
   }
 }

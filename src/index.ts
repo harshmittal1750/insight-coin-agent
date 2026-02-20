@@ -155,7 +155,7 @@ class CryptoSurgeBot {
     cron.schedule(
       "*/2 * * * *",
       async () => {
-        logger.info("📡 Airdrop cron trigger...");
+        logger.info("Airdrop cron trigger...");
         try {
           await botOrchestrator.executeAirdropCycle();
         } catch (error) {
@@ -168,7 +168,24 @@ class CryptoSurgeBot {
       }
     );
 
-    logger.info("✅ Bot started successfully in continuous mode");
+    // Stablecoin depeg check every 5 minutes
+    cron.schedule(
+      "*/5 * * * *",
+      async () => {
+        logger.info("Stablecoin depeg check trigger...");
+        try {
+          await botOrchestrator.executeStablecoinCheck();
+        } catch (error) {
+          logger.error("Stablecoin depeg check failed:", error);
+        }
+      },
+      {
+        scheduled: true,
+        timezone: "UTC",
+      }
+    );
+
+    logger.info("Bot started successfully in continuous mode");
   }
 
   /**
@@ -804,6 +821,30 @@ async function main(): Promise<void> {
       process.exit(0);
       break;
 
+    case "depeg":
+      logger.info("🔍 Running stablecoin depeg check manually...");
+      try {
+        await botOrchestrator.initialize();
+        await botOrchestrator.executeStablecoinCheck();
+      } catch (error) {
+        logger.error("Failed to run depeg check:", error);
+        process.exit(1);
+      }
+      process.exit(0);
+      break;
+
+    case "volumespike":
+      logger.info("📊 Running volume spike check manually...");
+      try {
+        await botOrchestrator.initialize();
+        await botOrchestrator.executeDetectionCycle();
+      } catch (error) {
+        logger.error("Failed to run volume spike check:", error);
+        process.exit(1);
+      }
+      process.exit(0);
+      break;
+
     case "airdrop":
       logger.info("📡 Running airdrop news cycle manually...");
       try {
@@ -878,6 +919,12 @@ async function main(): Promise<void> {
       console.log(
         "  airdrop        Run one airdrop news detection cycle manually"
       );
+      console.log(
+        "  depeg          Run stablecoin depeg check manually"
+      );
+      console.log(
+        "  volumespike    Run volume spike detection (via detection cycle)"
+      );
       console.log("  tokens         List available tokens to post about");
       console.log("  status         Show current bot status");
       console.log("  help           Show this help message");
@@ -921,6 +968,12 @@ async function main(): Promise<void> {
       );
       console.log(
         "  npm run start airdrop                            # Run airdrop news cycle"
+      );
+      console.log(
+        "  npm run start depeg                              # Check stablecoin depegs"
+      );
+      console.log(
+        "  npm run start volumespike                        # Check volume spikes"
       );
       console.log(
         "  npm run start tokens                             # List available tokens"

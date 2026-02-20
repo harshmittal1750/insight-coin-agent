@@ -5,6 +5,8 @@ import {
   TweetData,
   TwitterAPIError,
   AirdropNewsItem,
+  DepegAlert,
+  VolumeSpikeAlert,
 } from "../../types";
 import { config } from "../../config";
 import { logger, logAPIError, logTweetPosted } from "../../utils/logger";
@@ -566,6 +568,89 @@ export class TwitterBot {
       valid: issues.length === 0,
       issues,
     };
+  }
+
+  /**
+   * Post a stablecoin depeg alert tweet
+   */
+  public async postDepegTweet(alert: DepegAlert): Promise<string> {
+    try {
+      const sign = alert.deviationPercent > 0 ? "+" : "";
+      const direction = alert.direction === "above" ? "above" : "below";
+
+      let tweet = `$${alert.symbol} DEPEG ALERT\n\n`;
+      tweet += `${alert.name} trading at $${alert.currentPrice.toFixed(4)}\n`;
+      tweet += `${sign}${alert.deviationPercent.toFixed(2)}% ${direction} peg\n\n`;
+      tweet += `This is unusual. Monitor closely.\n\n`;
+      tweet += `#${alert.symbol} #Stablecoin #Depeg #Crypto`;
+
+      logger.info(`Posting depeg tweet for ${alert.symbol}...`);
+      const result = await this.twitterClient.v2.tweet({ text: tweet });
+
+      if (!result.data?.id) {
+        throw new TwitterAPIError("No tweet ID returned from Twitter API");
+      }
+
+      logger.info(`Depeg tweet posted: ${result.data.id}`);
+      return result.data.id;
+    } catch (error: any) {
+      if (error.code === 429) {
+        logger.warn("Twitter rate limit reached for depeg tweet");
+        throw error;
+      }
+      logger.error("Failed to post depeg tweet:", error.message || error);
+      throw error;
+    }
+  }
+
+  /**
+   * Post a volume spike alert tweet
+   */
+  public async postVolumeSpiketweet(alert: VolumeSpikeAlert): Promise<string> {
+    try {
+      const symbol = alert.token.symbol.toUpperCase();
+      const sign = alert.priceChange24h >= 0 ? "+" : "";
+
+      let tweet = `$${symbol} Volume Spike!\n\n`;
+      tweet += `24h Volume: $${this.formatVolume(alert.currentVolume)} (${alert.spikeMultiplier.toFixed(1)}x average)\n`;
+      tweet += `Price: $${this.formatPrice(alert.token.current_price)} (${sign}${alert.priceChange24h.toFixed(1)}%)\n\n`;
+      tweet += `Unusual activity detected.\n\n`;
+      tweet += `#${symbol} #VolumeSpike #Crypto`;
+
+      logger.info(`Posting volume spike tweet for ${symbol}...`);
+      const result = await this.twitterClient.v2.tweet({ text: tweet });
+
+      if (!result.data?.id) {
+        throw new TwitterAPIError("No tweet ID returned from Twitter API");
+      }
+
+      logger.info(`Volume spike tweet posted: ${result.data.id}`);
+      return result.data.id;
+    } catch (error: any) {
+      if (error.code === 429) {
+        logger.warn("Twitter rate limit reached for volume spike tweet");
+        throw error;
+      }
+      logger.error(
+        "Failed to post volume spike tweet:",
+        error.message || error
+      );
+      throw error;
+    }
+  }
+
+  private formatVolume(volume: number): string {
+    if (volume >= 1e9) return `${(volume / 1e9).toFixed(1)}B`;
+    if (volume >= 1e6) return `${(volume / 1e6).toFixed(1)}M`;
+    if (volume >= 1e3) return `${(volume / 1e3).toFixed(1)}K`;
+    return volume.toFixed(0);
+  }
+
+  private formatPrice(price: number): string {
+    if (price >= 1000) return price.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    if (price >= 1) return price.toFixed(2);
+    if (price >= 0.01) return price.toFixed(4);
+    return price.toFixed(6);
   }
 }
 
