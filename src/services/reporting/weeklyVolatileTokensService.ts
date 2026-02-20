@@ -1,4 +1,4 @@
-import { createCanvas, CanvasRenderingContext2D, loadImage } from "canvas";
+import { createCanvas, registerFont, CanvasRenderingContext2D, loadImage } from "canvas";
 import { writeFileSync, mkdirSync, existsSync } from "fs";
 import { join } from "path";
 import { logger } from "../../utils/logger";
@@ -42,6 +42,18 @@ export class WeeklyVolatileTokensService {
     // Ensure charts directory exists
     if (!existsSync(this.outputDir)) {
       mkdirSync(this.outputDir, { recursive: true });
+    }
+    this.registerFonts();
+  }
+
+  private registerFonts(): void {
+    try {
+      const fontsDir = join(process.cwd(), "public/inter/static");
+      registerFont(join(fontsDir, "Inter_24pt-Bold.ttf"), { family: "Inter", weight: "bold" });
+      registerFont(join(fontsDir, "Inter_24pt-SemiBold.ttf"), { family: "Inter", weight: "600" });
+      registerFont(join(fontsDir, "Inter_24pt-Regular.ttf"), { family: "Inter", weight: "normal" });
+    } catch (error) {
+      logger.warn("Could not register Inter fonts for volatile tokens chart:", error);
     }
   }
 
@@ -236,7 +248,7 @@ export class WeeklyVolatileTokensService {
       // Enhanced header with glow effect
       this.drawGlowText(
         ctx,
-        "🔥 Most Volatile Tokens This Week",
+        "Most Volatile Tokens This Week",
         800,
         80,
         "#ff4444",
@@ -435,9 +447,9 @@ export class WeeklyVolatileTokensService {
     // Up/Down breakdown
     ctx.font = "16px Inter, Arial";
     ctx.fillStyle = "#00ff88";
-    ctx.fillText(`↑ ${token.surgeCount.up}`, x + 30, y + 150);
+    ctx.fillText(`+${token.surgeCount.up}`, x + 30, y + 150);
     ctx.fillStyle = "#ff4444";
-    ctx.fillText(`↓ ${token.surgeCount.down}`, x + 90, y + 150);
+    ctx.fillText(`-${token.surgeCount.down}`, x + 90, y + 150);
 
     // Average surge percentage
     ctx.fillStyle = "#888888";

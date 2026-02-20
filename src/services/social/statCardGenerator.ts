@@ -51,7 +51,7 @@ export class StatCardGenerator {
     if (this.fontsRegistered) return;
 
     try {
-      const fontsDir = path.join(__dirname, "../../public/inter/static");
+      const fontsDir = path.join(process.cwd(), "public/inter/static");
 
       // Register Inter font family - using 24pt versions for better quality
       registerFont(path.join(fontsDir, "Inter_24pt-Bold.ttf"), {
@@ -250,7 +250,7 @@ export class StatCardGenerator {
       surge.surgePercentage,
       surge.direction
     );
-    const emoji = isUp ? "↗" : "↘"; // Use simple arrows instead of emoji
+    const emoji = isUp ? "+" : "-"; // Use ASCII-safe characters for cross-platform rendering
 
     // Draw alert type with arrow
     ctx.font = "bold 48px Inter, Arial, Helvetica, sans-serif";

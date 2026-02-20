@@ -1,4 +1,4 @@
-import { createCanvas, CanvasRenderingContext2D, loadImage } from "canvas";
+import { createCanvas, registerFont, CanvasRenderingContext2D, loadImage } from "canvas";
 import { writeFileSync, mkdirSync, existsSync } from "fs";
 import { join } from "path";
 import { logger } from "../../utils/logger";
@@ -30,6 +30,18 @@ export class WeeklyHotProjectsService {
     // Ensure charts directory exists
     if (!existsSync(this.outputDir)) {
       mkdirSync(this.outputDir, { recursive: true });
+    }
+    this.registerFonts();
+  }
+
+  private registerFonts(): void {
+    try {
+      const fontsDir = join(process.cwd(), "public/inter/static");
+      registerFont(join(fontsDir, "Inter_24pt-Bold.ttf"), { family: "Inter", weight: "bold" });
+      registerFont(join(fontsDir, "Inter_24pt-SemiBold.ttf"), { family: "Inter", weight: "600" });
+      registerFont(join(fontsDir, "Inter_24pt-Regular.ttf"), { family: "Inter", weight: "normal" });
+    } catch (error) {
+      logger.warn("Could not register Inter fonts for hot projects chart:", error);
     }
   }
 
