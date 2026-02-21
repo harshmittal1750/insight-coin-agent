@@ -570,7 +570,7 @@ export class TelegramBotService {
   /**
    * Post a stablecoin depeg alert to Telegram
    */
-  public async postDepegAlert(alert: DepegAlert): Promise<number> {
+  public async postDepegAlert(alert: DepegAlert, imagePath?: string): Promise<number> {
     try {
       const sign = alert.deviationPercent > 0 ? "+" : "";
       const direction = alert.direction === "above" ? "above" : "below";
@@ -581,12 +581,31 @@ export class TelegramBotService {
       message += `This is unusual. Monitor closely.\n\n`;
       message += `#${alert.symbol} #Stablecoin #Depeg`;
 
-      const result = await this.bot.sendMessage(this.channelId, message, {
-        parse_mode: "HTML",
-      });
+      let messageId: number;
+
+      if (imagePath && fs.existsSync(imagePath)) {
+        try {
+          const result = await this.bot.sendPhoto(this.channelId, imagePath, {
+            caption: message,
+            parse_mode: "HTML",
+          });
+          messageId = result.message_id;
+        } catch (imageError) {
+          logger.warn(`Failed to upload depeg image to Telegram: ${imageError}, posting text only`);
+          const result = await this.bot.sendMessage(this.channelId, message, {
+            parse_mode: "HTML",
+          });
+          messageId = result.message_id;
+        }
+      } else {
+        const result = await this.bot.sendMessage(this.channelId, message, {
+          parse_mode: "HTML",
+        });
+        messageId = result.message_id;
+      }
 
       logger.info(`Depeg alert sent to Telegram: ${alert.symbol}`);
-      return result.message_id;
+      return messageId;
     } catch (error) {
       logAPIError("Telegram Depeg Alert", error as Error);
       throw error;
@@ -596,7 +615,7 @@ export class TelegramBotService {
   /**
    * Post a volume spike alert to Telegram
    */
-  public async postVolumeSpikeAlert(alert: VolumeSpikeAlert): Promise<number> {
+  public async postVolumeSpikeAlert(alert: VolumeSpikeAlert, imagePath?: string): Promise<number> {
     try {
       const symbol = alert.token.symbol.toUpperCase();
       const sign = alert.priceChange24h >= 0 ? "+" : "";
@@ -607,12 +626,31 @@ export class TelegramBotService {
       message += `Unusual activity detected.\n\n`;
       message += `#${symbol} #VolumeSpike #Crypto`;
 
-      const result = await this.bot.sendMessage(this.channelId, message, {
-        parse_mode: "HTML",
-      });
+      let messageId: number;
+
+      if (imagePath && fs.existsSync(imagePath)) {
+        try {
+          const result = await this.bot.sendPhoto(this.channelId, imagePath, {
+            caption: message,
+            parse_mode: "HTML",
+          });
+          messageId = result.message_id;
+        } catch (imageError) {
+          logger.warn(`Failed to upload volume spike image to Telegram: ${imageError}, posting text only`);
+          const result = await this.bot.sendMessage(this.channelId, message, {
+            parse_mode: "HTML",
+          });
+          messageId = result.message_id;
+        }
+      } else {
+        const result = await this.bot.sendMessage(this.channelId, message, {
+          parse_mode: "HTML",
+        });
+        messageId = result.message_id;
+      }
 
       logger.info(`Volume spike alert sent to Telegram: ${symbol}`);
-      return result.message_id;
+      return messageId;
     } catch (error) {
       logAPIError("Telegram Volume Spike Alert", error as Error);
       throw error;

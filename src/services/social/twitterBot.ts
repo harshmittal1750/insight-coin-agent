@@ -573,7 +573,7 @@ export class TwitterBot {
   /**
    * Post a stablecoin depeg alert tweet
    */
-  public async postDepegTweet(alert: DepegAlert): Promise<string> {
+  public async postDepegTweet(alert: DepegAlert, imagePath?: string): Promise<string> {
     try {
       const sign = alert.deviationPercent > 0 ? "+" : "";
       const direction = alert.direction === "above" ? "above" : "below";
@@ -584,8 +584,29 @@ export class TwitterBot {
       tweet += `This is unusual. Monitor closely.\n\n`;
       tweet += `#${alert.symbol} #Stablecoin #Depeg #Crypto`;
 
+      let mediaIds: string[] | undefined;
+      if (imagePath) {
+        try {
+          logger.info(`Uploading depeg image: ${imagePath}`);
+          const fsSync = require("fs");
+          if (fsSync.existsSync(imagePath)) {
+            const mediaId = await this.twitterClient.v1.uploadMedia(imagePath);
+            mediaIds = [mediaId];
+            logger.info(`Depeg image uploaded: ${mediaId}`);
+          } else {
+            logger.warn(`Depeg image not found: ${imagePath}, posting without image`);
+          }
+        } catch (imageError) {
+          logger.warn(`Failed to upload depeg image: ${imageError}, posting without image`);
+        }
+      }
+
       logger.info(`Posting depeg tweet for ${alert.symbol}...`);
-      const result = await this.twitterClient.v2.tweet({ text: tweet });
+      const tweetOptions: any = { text: tweet };
+      if (mediaIds && mediaIds.length > 0) {
+        tweetOptions.media = { media_ids: mediaIds };
+      }
+      const result = await this.twitterClient.v2.tweet(tweetOptions);
 
       if (!result.data?.id) {
         throw new TwitterAPIError("No tweet ID returned from Twitter API");
@@ -606,7 +627,7 @@ export class TwitterBot {
   /**
    * Post a volume spike alert tweet
    */
-  public async postVolumeSpiketweet(alert: VolumeSpikeAlert): Promise<string> {
+  public async postVolumeSpiketweet(alert: VolumeSpikeAlert, imagePath?: string): Promise<string> {
     try {
       const symbol = alert.token.symbol.toUpperCase();
       const sign = alert.priceChange24h >= 0 ? "+" : "";
@@ -617,8 +638,29 @@ export class TwitterBot {
       tweet += `Unusual activity detected.\n\n`;
       tweet += `#${symbol} #VolumeSpike #Crypto`;
 
+      let mediaIds: string[] | undefined;
+      if (imagePath) {
+        try {
+          logger.info(`Uploading volume spike image: ${imagePath}`);
+          const fsSync = require("fs");
+          if (fsSync.existsSync(imagePath)) {
+            const mediaId = await this.twitterClient.v1.uploadMedia(imagePath);
+            mediaIds = [mediaId];
+            logger.info(`Volume spike image uploaded: ${mediaId}`);
+          } else {
+            logger.warn(`Volume spike image not found: ${imagePath}, posting without image`);
+          }
+        } catch (imageError) {
+          logger.warn(`Failed to upload volume spike image: ${imageError}, posting without image`);
+        }
+      }
+
       logger.info(`Posting volume spike tweet for ${symbol}...`);
-      const result = await this.twitterClient.v2.tweet({ text: tweet });
+      const tweetOptions: any = { text: tweet };
+      if (mediaIds && mediaIds.length > 0) {
+        tweetOptions.media = { media_ids: mediaIds };
+      }
+      const result = await this.twitterClient.v2.tweet(tweetOptions);
 
       if (!result.data?.id) {
         throw new TwitterAPIError("No tweet ID returned from Twitter API");
