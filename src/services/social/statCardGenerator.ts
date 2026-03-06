@@ -1,7 +1,7 @@
 import { createCanvas, loadImage, registerFont, Canvas } from "canvas";
 import * as fs from "fs/promises";
 import * as path from "path";
-import { SurgeDetection, AIAnalysis } from "../../types";
+import { SurgeDetection, AIAnalysis, VolumeSpikeAlert, DepegAlert } from "../../types";
 import { logger } from "../../utils/logger";
 import {
   formatPrice,
@@ -23,6 +23,18 @@ export interface StatCardResult {
   imagePath: string;
   width: number;
   height: number;
+}
+
+export interface VolumeSpikeCardOptions {
+  alert: VolumeSpikeAlert;
+  botName?: string;
+  botHandle?: string;
+}
+
+export interface DepegCardOptions {
+  alert: DepegAlert;
+  botName?: string;
+  botHandle?: string;
 }
 
 export class StatCardGenerator {
@@ -493,7 +505,7 @@ export class StatCardGenerator {
   /**
    * Draw footer with timestamp and disclaimer
    */
-  private drawFooter(ctx: any, surge: SurgeDetection): void {
+  private drawFooter(ctx: any, _surge?: SurgeDetection): void {
     const footerY = this.cardHeight - 60;
 
     // Draw timestamp
@@ -543,6 +555,212 @@ export class StatCardGenerator {
     ctx.moveTo(60, 120);
     ctx.lineTo(this.cardWidth - 60, 120);
     ctx.stroke();
+  }
+
+  /**
+   * Generate a stat card image for a volume spike alert
+   */
+  public async generateVolumeSpikeCard(
+    options: VolumeSpikeCardOptions
+  ): Promise<StatCardResult> {
+    const {
+      alert,
+      botName = "InsightCoin",
+      botHandle = "@InsightCoinAI",
+    } = options;
+
+    logger.info(`Generating volume spike stat card for ${alert.token.symbol}...`);
+
+    const canvas = createCanvas(this.cardWidth, this.cardHeight);
+    const ctx = canvas.getContext("2d");
+
+    this.drawBackground(ctx);
+    await this.drawHeader(ctx, botName, botHandle);
+    this.drawVolumeSpikeAlertSection(ctx, alert);
+    this.drawVolumeSpikeInfo(ctx, alert);
+    this.drawFooter(ctx);
+    this.drawBrandingElements(ctx);
+
+    const timestamp = Date.now();
+    const filename = `volume_spike_${alert.token.symbol.toLowerCase()}_${timestamp}.png`;
+    const filepath = path.join(this.outputDir, filename);
+
+    const buffer = canvas.toBuffer("image/png");
+    await fs.writeFile(filepath, buffer);
+
+    logger.info(`Volume spike stat card generated: ${filepath}`);
+
+    return {
+      imagePath: filepath,
+      width: this.cardWidth,
+      height: this.cardHeight,
+    };
+  }
+
+  /**
+   * Generate a stat card image for a stablecoin depeg alert
+   */
+  public async generateDepegCard(
+    options: DepegCardOptions
+  ): Promise<StatCardResult> {
+    const {
+      alert,
+      botName = "InsightCoin",
+      botHandle = "@InsightCoinAI",
+    } = options;
+
+    logger.info(`Generating depeg stat card for ${alert.symbol}...`);
+
+    const canvas = createCanvas(this.cardWidth, this.cardHeight);
+    const ctx = canvas.getContext("2d");
+
+    this.drawBackground(ctx);
+    await this.drawHeader(ctx, botName, botHandle);
+    this.drawDepegAlertSection(ctx, alert);
+    this.drawDepegInfo(ctx, alert);
+    this.drawFooter(ctx);
+    this.drawBrandingElements(ctx);
+
+    const timestamp = Date.now();
+    const filename = `depeg_${alert.symbol.toLowerCase()}_${timestamp}.png`;
+    const filepath = path.join(this.outputDir, filename);
+
+    const buffer = canvas.toBuffer("image/png");
+    await fs.writeFile(filepath, buffer);
+
+    logger.info(`Depeg stat card generated: ${filepath}`);
+
+    return {
+      imagePath: filepath,
+      width: this.cardWidth,
+      height: this.cardHeight,
+    };
+  }
+
+  /**
+   * Draw the volume spike alert section (center content)
+   */
+  private drawVolumeSpikeAlertSection(ctx: any, alert: VolumeSpikeAlert): void {
+    const centerY = 200;
+    const priceColor = alert.priceChange24h >= 0 ? this.successColor : this.dangerColor;
+
+    // "VOLUME SPIKE" label
+    ctx.font = "bold 48px Inter, Arial, Helvetica, sans-serif";
+    ctx.fillStyle = this.accentColor;
+    const labelText = "VOLUME SPIKE";
+    const labelWidth = ctx.measureText(labelText).width;
+    ctx.fillText(labelText, (this.cardWidth - labelWidth) / 2, centerY);
+
+    // Token symbol
+    ctx.font = "bold 96px Inter, Arial, Helvetica, sans-serif";
+    ctx.fillStyle = this.textPrimary;
+    const symbolText = `$${alert.token.symbol.toUpperCase()}`;
+    const symbolWidth = ctx.measureText(symbolText).width;
+    ctx.fillText(symbolText, (this.cardWidth - symbolWidth) / 2, centerY + 100);
+
+    // Spike multiplier
+    ctx.font = "bold 72px Inter, Arial, Helvetica, sans-serif";
+    ctx.fillStyle = priceColor;
+    const spikeText = `${alert.spikeMultiplier.toFixed(1)}x Average`;
+    const spikeWidth = ctx.measureText(spikeText).width;
+    ctx.fillText(spikeText, (this.cardWidth - spikeWidth) / 2, centerY + 190);
+
+    // Price change line
+    ctx.font = "28px Inter, Arial, Helvetica, sans-serif";
+    ctx.fillStyle = this.textSecondary;
+    const sign = alert.priceChange24h >= 0 ? "+" : "";
+    const changeText = `24h Price: ${sign}${alert.priceChange24h.toFixed(1)}%`;
+    const changeWidth = ctx.measureText(changeText).width;
+    ctx.fillText(changeText, (this.cardWidth - changeWidth) / 2, centerY + 230);
+  }
+
+  /**
+   * Draw volume spike info section (3-column)
+   */
+  private drawVolumeSpikeInfo(ctx: any, alert: VolumeSpikeAlert): void {
+    const infoY = 480;
+    const leftX = 100;
+    const centerX = this.cardWidth / 2;
+    const rightX = this.cardWidth - 100;
+
+    this.drawInfoItemWithIcon(
+      ctx, "Current Vol", `$${this.formatVolume(alert.currentVolume)}`,
+      leftX, infoY, "left", "volume"
+    );
+
+    this.drawInfoItemWithIcon(
+      ctx, "Avg Vol", `$${this.formatVolume(alert.averageVolume)}`,
+      centerX, infoY, "center", "chart"
+    );
+
+    this.drawInfoItemWithIcon(
+      ctx, "Price", `$${formatPrice(alert.token.current_price)}`,
+      rightX, infoY, "right", "dollar"
+    );
+  }
+
+  /**
+   * Draw the depeg alert section (center content)
+   */
+  private drawDepegAlertSection(ctx: any, alert: DepegAlert): void {
+    const centerY = 200;
+
+    // "DEPEG ALERT" label
+    ctx.font = "bold 48px Inter, Arial, Helvetica, sans-serif";
+    ctx.fillStyle = this.dangerColor;
+    const labelText = "DEPEG ALERT";
+    const labelWidth = ctx.measureText(labelText).width;
+    ctx.fillText(labelText, (this.cardWidth - labelWidth) / 2, centerY);
+
+    // Stablecoin symbol
+    ctx.font = "bold 96px Inter, Arial, Helvetica, sans-serif";
+    ctx.fillStyle = this.textPrimary;
+    const symbolText = `$${alert.symbol}`;
+    const symbolWidth = ctx.measureText(symbolText).width;
+    ctx.fillText(symbolText, (this.cardWidth - symbolWidth) / 2, centerY + 100);
+
+    // Current price
+    ctx.font = "bold 72px Inter, Arial, Helvetica, sans-serif";
+    ctx.fillStyle = this.dangerColor;
+    const priceText = `$${alert.currentPrice.toFixed(4)}`;
+    const priceWidth = ctx.measureText(priceText).width;
+    ctx.fillText(priceText, (this.cardWidth - priceWidth) / 2, centerY + 190);
+
+    // Deviation line
+    ctx.font = "28px Inter, Arial, Helvetica, sans-serif";
+    ctx.fillStyle = this.textSecondary;
+    const sign = alert.deviationPercent > 0 ? "+" : "";
+    const direction = alert.direction === "above" ? "above" : "below";
+    const devText = `${sign}${alert.deviationPercent.toFixed(2)}% ${direction} peg`;
+    const devWidth = ctx.measureText(devText).width;
+    ctx.fillText(devText, (this.cardWidth - devWidth) / 2, centerY + 230);
+  }
+
+  /**
+   * Draw depeg info section (3-column)
+   */
+  private drawDepegInfo(ctx: any, alert: DepegAlert): void {
+    const infoY = 480;
+    const leftX = 100;
+    const centerX = this.cardWidth / 2;
+    const rightX = this.cardWidth - 100;
+
+    this.drawInfoItemWithIcon(
+      ctx, "Peg Target", "$1.0000",
+      leftX, infoY, "left", "dollar"
+    );
+
+    const sign = alert.deviationPercent > 0 ? "+" : "";
+    this.drawInfoItemWithIcon(
+      ctx, "Deviation", `${sign}${alert.deviationPercent.toFixed(2)}%`,
+      centerX, infoY, "center", "chart"
+    );
+
+    const dirLabel = alert.direction === "above" ? "Above Peg" : "Below Peg";
+    this.drawInfoItemWithIcon(
+      ctx, "Direction", dirLabel,
+      rightX, infoY, "right", "network"
+    );
   }
 
   /**

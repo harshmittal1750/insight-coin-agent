@@ -2240,11 +2240,24 @@ export class BotOrchestrator {
         }
 
         try {
-          await twitterBot.postDepegTweet(alert);
+          // Generate depeg stat card
+          let depegCardPath: string | undefined;
+          try {
+            const cardResult = await statCardGenerator.generateDepegCard({
+              alert,
+              botName: "Chain Alpha AI",
+              botHandle: "@ChainAlphaAI",
+            });
+            depegCardPath = cardResult.imagePath;
+          } catch (cardError) {
+            logger.warn(`Failed to generate depeg stat card for ${alert.symbol}, posting without image:`, cardError);
+          }
+
+          await twitterBot.postDepegTweet(alert, depegCardPath);
 
           if (config.telegram.enabled) {
             try {
-              await telegramBot.postDepegAlert(alert);
+              await telegramBot.postDepegAlert(alert, depegCardPath);
             } catch (telegramError) {
               logger.warn("Failed to post depeg alert to Telegram:", telegramError);
             }
@@ -2299,11 +2312,24 @@ export class BotOrchestrator {
         }
 
         try {
-          await twitterBot.postVolumeSpiketweet(alert);
+          // Generate volume spike stat card
+          let volumeCardPath: string | undefined;
+          try {
+            const cardResult = await statCardGenerator.generateVolumeSpikeCard({
+              alert,
+              botName: "Chain Alpha AI",
+              botHandle: "@ChainAlphaAI",
+            });
+            volumeCardPath = cardResult.imagePath;
+          } catch (cardError) {
+            logger.warn(`Failed to generate volume spike stat card for ${alert.token.symbol}, posting without image:`, cardError);
+          }
+
+          await twitterBot.postVolumeSpiketweet(alert, volumeCardPath);
 
           if (config.telegram.enabled) {
             try {
-              await telegramBot.postVolumeSpikeAlert(alert);
+              await telegramBot.postVolumeSpikeAlert(alert, volumeCardPath);
             } catch (telegramError) {
               logger.warn("Failed to post volume spike to Telegram:", telegramError);
             }
