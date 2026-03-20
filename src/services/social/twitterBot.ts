@@ -174,6 +174,45 @@ export class TwitterBot {
       content += fundingRateInfo;
     }
 
+    // Add smart money signal if available (Nansen)
+    if (surge.smartMoney && surge.smartMoney.signal !== "neutral") {
+      const sm = surge.smartMoney;
+      const fl = sm.flowIntelligence;
+      const fmt = (v: number) => {
+        const a = Math.abs(v);
+        const s = v >= 0 ? "+" : "-";
+        if (a >= 1_000_000) return `${s}$${(a / 1_000_000).toFixed(1)}M`;
+        if (a >= 1_000) return `${s}$${(a / 1_000).toFixed(0)}K`;
+        return `${s}$${a.toFixed(0)}`;
+      };
+      const isAccumulating = sm.signal === "accumulating";
+      const totalFlow = fl?.totalSmartMoneyNetFlowUsd ?? 0;
+
+      // Compact verdict for Twitter's character limit
+      const isUp = surge.direction === "up";
+      let verdict: string;
+      if (isUp && isAccumulating) verdict = "Conviction buy";
+      else if (isUp && !isAccumulating) verdict = "Caution: exit liquidity";
+      else if (!isUp && isAccumulating) verdict = "Buying the dip";
+      else verdict = "Risk: further downside";
+
+      content += `🧠 SM ${isAccumulating ? "Buying" : "Selling"} ${fmt(totalFlow)}`;
+      // Add top category if space permits
+      if (fl) {
+        const biggest = [
+          { label: "Whales", val: fl.whaleNetFlowUsd },
+          { label: "Traders", val: fl.smartTraderNetFlowUsd },
+          { label: "Funds", val: fl.fundNetFlowUsd },
+        ]
+          .filter((c) => Math.abs(c.val) >= 1_000)
+          .sort((a, b) => Math.abs(b.val) - Math.abs(a.val));
+        if (biggest.length > 0 && biggest[0]) {
+          content += ` (${biggest[0].label} ${fmt(biggest[0].val)})`;
+        }
+      }
+      content += `\n${verdict}\n`;
+    }
+
     // Add network information with enhanced context
     if (enhancedInfo?.network) {
       const networkEmoji = getNetworkEmoji(enhancedInfo.network);

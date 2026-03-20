@@ -24,6 +24,16 @@ import * as fs from "fs";
 import { WeeklyHotProjectsResult } from "../reporting/weeklyHotProjectsService";
 import { fundingRateService } from "../market-data/fundingRateService";
 
+/**
+ * Escape special HTML characters for Telegram HTML parse mode
+ */
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
 export class TelegramBotService {
   private readonly bot: TelegramBot;
   private readonly channelId: string;
@@ -55,16 +65,33 @@ export class TelegramBotService {
       );
 
       let messageId: number;
+      const CAPTION_LIMIT = 1024;
 
       // Post with image if provided
       if (imagePath && fs.existsSync(imagePath)) {
         try {
           logger.info(`📷 Uploading image to Telegram: ${imagePath}`);
-          const result = await this.bot.sendPhoto(this.channelId, imagePath, {
-            caption: message,
-            parse_mode: "HTML",
-          });
-          messageId = result.message_id;
+          if (message.length <= CAPTION_LIMIT) {
+            // Message fits in caption — send photo with full text
+            const result = await this.bot.sendPhoto(this.channelId, imagePath, {
+              caption: message,
+              parse_mode: "HTML",
+            });
+            messageId = result.message_id;
+          } else {
+            // Caption too long — send photo with short label, then reply with full message
+            const shortCaption = `<b>$${surge.token.symbol}</b> ${surge.direction === "up" ? "📈" : "📉"} ${surge.direction === "down" ? "" : "+"}${surge.surgePercentage.toFixed(2)}%`;
+            const photoResult = await this.bot.sendPhoto(this.channelId, imagePath, {
+              caption: shortCaption,
+              parse_mode: "HTML",
+            });
+            const textResult = await this.bot.sendMessage(this.channelId, message, {
+              parse_mode: "HTML",
+              disable_web_page_preview: false,
+              reply_to_message_id: photoResult.message_id,
+            });
+            messageId = textResult.message_id;
+          }
           logger.info(`✅ Telegram photo posted with message ID: ${messageId}`);
         } catch (imageError) {
           logger.warn(
@@ -335,6 +362,51 @@ export class TelegramBotService {
       message += fundingRateInfo;
     }
 
+    // Add smart money signal if available (Nansen)
+    if (surge.smartMoney && surge.smartMoney.signal !== "neutral") {
+      const sm = surge.smartMoney;
+      const fl = sm.flowIntelligence;
+      const fmt = (v: number) => {
+        const a = Math.abs(v);
+        const s = v >= 0 ? "+" : "-";
+        if (a >= 1_000_000) return `${s}$${(a / 1_000_000).toFixed(1)}M`;
+        if (a >= 1_000) return `${s}$${(a / 1_000).toFixed(0)}K`;
+        return `${s}$${a.toFixed(0)}`;
+      };
+
+      // Verdict: tie SM behavior to the price action
+      const isUp = surge.direction === "up";
+      const isAccumulating = sm.signal === "accumulating";
+      let verdict: string;
+      if (isUp && isAccumulating) {
+        verdict = "SM buying into the pump — conviction move";
+      } else if (isUp && !isAccumulating) {
+        verdict = "SM selling into the pump — potential exit liquidity";
+      } else if (!isUp && isAccumulating) {
+        verdict = "SM buying the dip — watching for reversal";
+      } else {
+        verdict = "SM also dumping — risk of further downside";
+      }
+
+      const totalFlow = fl?.totalSmartMoneyNetFlowUsd ?? 0;
+      message += `\n🧠 <b>Smart Money: ${isAccumulating ? "Accumulating" : "Distributing"} ${fmt(totalFlow)}</b>\n`;
+
+      // Per-category breakdown with dollar amounts — only show categories with meaningful flow
+      if (fl) {
+        const rows: string[] = [];
+        if (Math.abs(fl.whaleNetFlowUsd) >= 1_000)
+          rows.push(`   Whales: <b>${fmt(fl.whaleNetFlowUsd)}</b>`);
+        if (Math.abs(fl.smartTraderNetFlowUsd) >= 1_000)
+          rows.push(`   Smart Traders: <b>${fmt(fl.smartTraderNetFlowUsd)}</b>`);
+        if (Math.abs(fl.fundNetFlowUsd) >= 1_000)
+          rows.push(`   Funds: <b>${fmt(fl.fundNetFlowUsd)}</b>`);
+        if (rows.length > 0) {
+          message += rows.join("\n") + "\n";
+        }
+      }
+      message += `<i>${verdict}</i>\n`;
+    }
+
     // Add network information
     if (enhancedInfo?.network) {
       const networkEmoji = getNetworkEmoji(enhancedInfo.network);
@@ -365,11 +437,11 @@ export class TelegramBotService {
       message += `\nStart trading on ${config.referral.username} with <a href="${config.referral.link}">${config.referral.platform}</a>\n`;
     }
 
-    // Add analysis snippet
+    // Add analysis snippet (HTML-escaped to prevent parse failures)
     if (analysis.summary && analysis.summary.length > 0) {
       const keyInsight = analysis.keyTakeaways?.[0] || analysis.summary;
       if (keyInsight.length <= 200) {
-        message += `\n💡 <i>${keyInsight}</i>\n`;
+        message += `\n💡 <i>${escapeHtml(keyInsight)}</i>\n`;
       }
     }
 

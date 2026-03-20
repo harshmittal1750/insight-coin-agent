@@ -13,6 +13,24 @@ export interface PriceData {
   last_updated: Date;
 }
 
+// Nansen smart money flow data from flow-intelligence endpoint
+export interface NansenFlowIntelligence {
+  smartTraderNetFlowUsd: number;
+  whaleNetFlowUsd: number;
+  fundNetFlowUsd: number;
+  freshWalletsNetFlowUsd: number;
+  totalSmartMoneyNetFlowUsd: number;
+}
+
+// Enriched smart money data attached to a surge
+export interface NansenSmartMoneyData {
+  flowIntelligence: NansenFlowIntelligence | null;
+  signal: "accumulating" | "distributing" | "neutral";
+  signalConfidence: number;
+  summary: string;
+  fetchedAt: Date;
+}
+
 export interface SurgeDetection {
   token: PriceData;
   surgePercentage: number;
@@ -21,6 +39,7 @@ export interface SurgeDetection {
   timestamp: Date;
   significance: "low" | "medium" | "high";
   direction: "up" | "down"; // New field to indicate price direction
+  smartMoney?: NansenSmartMoneyData; // Nansen smart money enrichment
 }
 
 // Base interface for all features
@@ -253,6 +272,12 @@ export interface Config {
     maxTweetsPerHour: number;
     logLevel: string;
   };
+  nansen: {
+    enabled: boolean;
+    cliPath: string;
+    timeoutMs: number;
+    enrichHighSignificanceOnly: boolean;
+  };
   features: FeatureConfig;
 }
 
@@ -372,6 +397,13 @@ export class OpenAIAPIError extends Error {
   ) {
     super(message);
     this.name = "OpenAIAPIError";
+  }
+}
+
+export class NansenCLIError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "NansenCLIError";
   }
 }
 

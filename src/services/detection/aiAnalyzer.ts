@@ -156,6 +156,26 @@ Enhanced Context:
 - Market Context: ${surge.token.market_cap > 1000000000 ? "Large Cap" : surge.token.market_cap > 100000000 ? "Mid Cap" : "Small Cap"}`
         : "";
 
+    // Append Nansen smart money context if available
+    let smartMoneyContext = "";
+    if (surge.smartMoney && surge.smartMoney.signal !== "neutral") {
+      const sm = surge.smartMoney;
+      const fl = sm.flowIntelligence;
+      const formatUsd = (v: number) =>
+        `$${Math.abs(v) >= 1_000_000 ? (v / 1_000_000).toFixed(1) + "M" : (v / 1_000).toFixed(0) + "K"}`;
+      smartMoneyContext = `
+
+Smart Money Intelligence (Nansen on-chain data):
+- Signal: ${sm.signal.toUpperCase()} (confidence: ${(sm.signalConfidence * 100).toFixed(0)}%)
+- ${sm.summary}${fl ? `
+- Smart Traders net flow: ${formatUsd(fl.smartTraderNetFlowUsd)}
+- Whales net flow: ${formatUsd(fl.whaleNetFlowUsd)}
+- Funds net flow: ${formatUsd(fl.fundNetFlowUsd)}
+- Fresh Wallets net flow: ${formatUsd(fl.freshWalletsNetFlowUsd)}` : ""}
+
+Factor in smart money behavior: if smart money is accumulating during a price surge, this is a stronger bullish signal. If they are distributing during a surge, it could indicate a sell-the-news event. Reference the smart money data in your analysis.`;
+    }
+
     const guidelines = `
 
 Guidelines:
@@ -180,7 +200,7 @@ Avoid:
 - Overly promotional language
 - Generic crypto jargon`;
 
-    return basePrompt + enhancedContext + guidelines;
+    return basePrompt + enhancedContext + smartMoneyContext + guidelines;
   }
 
   /**

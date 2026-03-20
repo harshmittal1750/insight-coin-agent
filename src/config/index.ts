@@ -73,6 +73,13 @@ export class ConfigManager {
         maxTweetsPerHour: parseInt(process.env.MAX_TWEETS_PER_HOUR || "1"),
         logLevel: process.env.LOG_LEVEL || "info",
       },
+      nansen: {
+        enabled: process.env.NANSEN_ENRICHMENT_ENABLED === "true",
+        cliPath: process.env.NANSEN_CLI_PATH || "nansen",
+        timeoutMs: parseInt(process.env.NANSEN_TIMEOUT_MS || "15000"),
+        enrichHighSignificanceOnly:
+          process.env.NANSEN_HIGH_SIGNIFICANCE_ONLY !== "false",
+      },
       features: this.loadFeatureConfig(),
     };
   }

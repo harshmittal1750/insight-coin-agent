@@ -7,6 +7,7 @@ import { stateManager } from "../services/state";
 import { featureManager } from "../services/detection";
 import { tokenSecurityChecker } from "../services/security";
 import { contractVerifier, ContractVerifier } from "../services/security";
+import { nansenService } from "../services/nansen";
 import { statCardGenerator } from "../services/social";
 import { databaseService } from "../services/database";
 import { postDatabase } from "../services/database";
@@ -197,7 +198,27 @@ export class BotOrchestrator {
         `🔒 ${contractVerifiedSurges.length} surges passed contract verification (${validSurges.length - contractVerifiedSurges.length} filtered out)`,
       );
 
-      if (contractVerifiedSurges.length === 0) {
+      // Step 4.7: Enrich with Nansen smart money data (if enabled)
+      let enrichedSurges = contractVerifiedSurges;
+      if (config.nansen.enabled) {
+        try {
+          enrichedSurges =
+            await nansenService.enrichSurges(contractVerifiedSurges);
+          const enrichedCount = enrichedSurges.filter(
+            (s) => s.smartMoney,
+          ).length;
+          logger.info(
+            `🧠 Nansen: ${enrichedCount}/${contractVerifiedSurges.length} surges enriched with smart money data`,
+          );
+        } catch (nansenError) {
+          logger.warn(
+            "⚠️ Nansen enrichment failed (non-critical), proceeding without SM data:",
+            nansenError,
+          );
+        }
+      }
+
+      if (enrichedSurges.length === 0) {
         logger.info(
           "❌ No valid surges to process after contract verification",
         );
@@ -208,7 +229,20 @@ export class BotOrchestrator {
           logger.info(
             `🔄 Using fallback surge: ${fallbackSurge.token.symbol} (${fallbackSurge.surgePercentage.toFixed(2)}%)`,
           );
-          tweetsPosted = await this.processValidSurges([fallbackSurge], 1);
+          // Enrich fallback surge too
+          let enrichedFallback = fallbackSurge;
+          if (config.nansen.enabled) {
+            try {
+              enrichedFallback =
+                await nansenService.enrichSurge(fallbackSurge);
+            } catch {
+              // non-critical
+            }
+          }
+          tweetsPosted = await this.processValidSurges(
+            [enrichedFallback],
+            1,
+          );
         } else {
           logger.info("🚫 No fallback surges available, skipping cycle");
         }
@@ -216,7 +250,7 @@ export class BotOrchestrator {
       }
 
       // Step 5: Analyze and tweet valid surges (only 1 per cycle for hourly limit)
-      tweetsPosted = await this.processValidSurges(contractVerifiedSurges, 1); // Limit to 1 tweet per cycle
+      tweetsPosted = await this.processValidSurges(enrichedSurges, 1); // Limit to 1 tweet per cycle
     } catch (error) {
       logger.error("Error in detection cycle:", error);
     } finally {
