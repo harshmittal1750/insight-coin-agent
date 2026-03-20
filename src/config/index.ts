@@ -72,6 +72,7 @@ export class ConfigManager {
         ),
         maxTweetsPerHour: parseInt(process.env.MAX_TWEETS_PER_HOUR || "1"),
         logLevel: process.env.LOG_LEVEL || "info",
+        airdropNewsEnabled: process.env.AIRDROP_NEWS_ENABLED !== "false",
       },
       nansen: {
         enabled: process.env.NANSEN_ENRICHMENT_ENABLED === "true",

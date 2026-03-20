@@ -1654,6 +1654,9 @@ export class BotOrchestrator {
    * Execute a complete airdrop news detection and posting cycle
    */
   public async executeAirdropCycle(): Promise<void> {
+    if (!config.bot.airdropNewsEnabled) {
+      return;
+    }
     try {
       logger.info("📡 Starting airdrop news cycle...");
 

@@ -271,6 +271,7 @@ export interface Config {
     checkIntervalMinutes: number;
     maxTweetsPerHour: number;
     logLevel: string;
+    airdropNewsEnabled: boolean;
   };
   nansen: {
     enabled: boolean;
