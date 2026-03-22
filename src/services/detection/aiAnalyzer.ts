@@ -7,7 +7,7 @@ import {
 } from "../../types";
 import { config } from "../../config";
 import { logger, logAPIError } from "../../utils/logger";
-import { getEnhancedTokenInfo, isLikelyMemecoin } from "../../utils/tokenUtils";
+import { getEnhancedTokenInfo, isLikelyMemecoin, isLikelyStablecoin } from "../../utils/tokenUtils";
 
 export class AIAnalyzer {
   private readonly openai: OpenAI;
@@ -118,8 +118,19 @@ export class AIAnalyzer {
     // Get enhanced token information
     const enhancedInfo = getEnhancedTokenInfo(surge.token);
     const isMemecoin = isLikelyMemecoin(surge.token.symbol, surge.token.name);
+    const isStablecoin = isLikelyStablecoin(surge.token.symbol, surge.token.name);
     const direction = surge.direction === "down" ? "decrease" : "increase";
     const directionEmoji = surge.direction === "down" ? "📉" : "📈";
+
+    const tokenType = isStablecoin
+      ? "Stablecoin"
+      : isMemecoin
+        ? "Memecoin/Community Token"
+        : "Utility/Governance Token";
+
+    const stablecoinContext = isStablecoin && surge.direction === "down"
+      ? `\n- IMPORTANT: This is a STABLECOIN that is losing its peg. Consider depeg/rug scenarios in your analysis.`
+      : "";
 
     const basePrompt = `
 Analyze this cryptocurrency price ${direction} and provide a JSON response with the following structure:
@@ -141,8 +152,8 @@ Token Information:
 - Volume Increase: ${data.volumeIncrease}x
 - Market Cap: $${data.marketCap.toLocaleString()}
 - Network: ${enhancedInfo?.network || "Unknown"}
-- Token Type: ${isMemecoin ? "Memecoin/Community Token" : "Utility/Governance Token"}
-- Direction: ${surge.direction === "down" ? "Bearish Drop" : "Bullish Surge"} ${directionEmoji}`;
+- Token Type: ${tokenType}
+- Direction: ${surge.direction === "down" ? "Bearish Drop" : "Bullish Surge"} ${directionEmoji}${stablecoinContext}`;
 
     const enhancedContext =
       mode === "enhanced"

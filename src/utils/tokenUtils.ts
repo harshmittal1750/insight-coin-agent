@@ -324,6 +324,51 @@ export function isLikelyMemecoin(symbol: string, name: string): boolean {
 }
 
 /**
+ * Known stablecoin symbols for detection
+ */
+const STABLECOIN_SYMBOLS = new Set([
+  "USDT", "USDC", "DAI", "FDUSD", "BUSD", "TUSD", "USDP", "GUSD",
+  "FRAX", "LUSD", "SUSD", "MIM", "USDD", "CRVUSD", "GHO", "PYUSD",
+  "EURC", "EURT", "EURS", "XSGD", "BIDR", "IDRT", "BRZ", "TRYB",
+  "UST", "USTC", "USDN", "FEI", "TRIBE", "IRON", "FLEXUSD",
+  "USDX", "CUSD", "MUSD", "DOLA", "ALUSD", "OUSD", "ZUSD",
+  "HUSD", "USDK", "USDJ", "RSV", "PAX", "USR", "USD0",
+  "USDS", "USDE", "USDZ", "XUSD", "RUSD", "DUSD",
+]);
+
+/**
+ * Check if token is likely a stablecoin based on symbol and name patterns
+ */
+export function isLikelyStablecoin(symbol: string, name: string): boolean {
+  const upperSymbol = symbol.toUpperCase();
+
+  // Check known stablecoin symbols
+  if (STABLECOIN_SYMBOLS.has(upperSymbol)) return true;
+
+  // Check name patterns
+  const stablePatterns = [
+    /\bstable\s*coin\b/i,
+    /\busd\b/i,
+    /\bdollar\b/i,
+    /\bpeg(ged)?\b/i,
+    /\bstable\s*(asset|token|currency)\b/i,
+    /\b(tether|circle)\b/i,
+  ];
+
+  // Check symbol patterns (starts with USD, ends with USD, etc.)
+  const symbolPatterns = [
+    /^USD/i,  // USDT, USDC, USDD, etc.
+    /USD$/i,  // BUSD, TUSD, GUSD, etc.
+    /^EUR/i,  // EURC, EURT, etc.
+  ];
+
+  if (symbolPatterns.some((p) => p.test(upperSymbol))) return true;
+  if (stablePatterns.some((p) => p.test(name))) return true;
+
+  return false;
+}
+
+/**
  * Get quality score for token based on various factors
  */
 export function getTokenQualityScore(
@@ -431,6 +476,11 @@ const SURGE_ALERTS = {
     high: "SURGE DETECTED!",
     default: "SURGE DETECTED",
   },
+  stablecoin_down: {
+    sharp: "STABLECOIN DEPEG ALERT!!",
+    moderate: "STABLECOIN DEPEG ALERT",
+    default: "STABLECOIN DEPEG",
+  },
 } as const;
 
 /**
@@ -448,7 +498,8 @@ const SURGE_ALERTS = {
  */
 export function getSurgeTypeDetailed(
   percent: string | number,
-  direction: "up" | "down"
+  direction: "up" | "down",
+  isStablecoin: boolean = false
 ): string {
   const percentValue = Math.abs(
     typeof percent === "string" ? parseFloat(percent) : percent
@@ -459,6 +510,16 @@ export function getSurgeTypeDetailed(
     return direction === "down"
       ? SURGE_ALERTS.down.default
       : SURGE_ALERTS.up.default;
+  }
+
+  // Stablecoin drops get special depeg alerts
+  if (isStablecoin && direction === "down") {
+    if (percentValue >= SURGE_THRESHOLDS.down.sharp) {
+      return SURGE_ALERTS.stablecoin_down.sharp;
+    } else if (percentValue > SURGE_THRESHOLDS.down.moderate) {
+      return SURGE_ALERTS.stablecoin_down.moderate;
+    }
+    return SURGE_ALERTS.stablecoin_down.default;
   }
 
   if (direction === "down") {

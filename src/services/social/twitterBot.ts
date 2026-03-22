@@ -19,6 +19,7 @@ import {
   formatMarketCap,
   shortenAddress,
   isLikelyMemecoin,
+  isLikelyStablecoin,
   getTokenQualityScore,
   getSurgeTypeDetailed,
 } from "../../utils/tokenUtils";
@@ -126,6 +127,7 @@ export class TwitterBot {
     // Get enhanced token information using shared utilities
     const enhancedInfo = getEnhancedTokenInfo(token);
     const isMemecoin = isLikelyMemecoin(token.symbol, token.name);
+    const isStablecoin = isLikelyStablecoin(token.symbol, token.name);
     const qualityScore = getTokenQualityScore(token, enhancedInfo || undefined);
 
     // Format data using shared utilities
@@ -154,7 +156,7 @@ export class TwitterBot {
 
     // Enhanced direction indicators with rarity emphasis
     const directionEmoji = surge.direction === "down" ? "📉" : "📈";
-    const alertType = getSurgeTypeDetailed(percentageFormatted, surge.direction);
+    const alertType = getSurgeTypeDetailed(percentageFormatted, surge.direction, isStablecoin);
     const rarityIndicator =
       significance === "high"
         ? "🔥 RARE "
@@ -162,12 +164,25 @@ export class TwitterBot {
           ? "⚡ "
           : "";
     const memeIndicator = isMemecoin ? "🐸 " : "";
+    const stablecoinIndicator = isStablecoin && surge.direction === "down" ? "🚨 " : "";
 
     // Generate engaging, high-quality content that users will love
-    let content = `${rarityIndicator}${memeIndicator}$${token.symbol} ${alertType}!\n\n`;
+    let content = `${rarityIndicator}${stablecoinIndicator}${memeIndicator}$${token.symbol} ${alertType}!\n\n`;
     content += `${directionEmoji} ${surge.direction === "down" ? "" : "+"}${percentageFormatted}% in ${timeframe}\n`;
     content += `💰 $${priceFormatted}\n`;
     content += `💎 MCap: ${mcapFormatted}\n`;
+
+    // Add stablecoin context for drops
+    if (isStablecoin && surge.direction === "down") {
+      const absPercent = Math.abs(surgePercentage);
+      if (absPercent >= 10) {
+        content += `⚠️ Stablecoin lost peg — possible rug or collapse\n`;
+      } else if (absPercent >= 2) {
+        content += `⚠️ Stablecoin depegging — monitor closely\n`;
+      } else {
+        content += `⚠️ Stablecoin drifting from peg\n`;
+      }
+    }
 
     // Add funding rate information if available
     if (fundingRateInfo) {
@@ -294,8 +309,12 @@ export class TwitterBot {
       enhancedInfo?.network
         ? "#" + getNetworkDisplayName(enhancedInfo.network)
         : "",
-      isMemecoin ? "#Memecoin" : "#Crypto",
-      surge.direction === "down" ? "#Dip" : "#Pump",
+      isStablecoin ? "#Stablecoin" : isMemecoin ? "#Memecoin" : "#Crypto",
+      isStablecoin && surge.direction === "down"
+        ? "#Depeg"
+        : surge.direction === "down"
+          ? "#Dip"
+          : "#Pump",
       significance === "high" ? "#RareGem" : "",
     ].filter(Boolean);
     const hashtagString = "\n\n" + hashtags.join(" ");

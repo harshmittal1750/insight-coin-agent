@@ -10,6 +10,7 @@ import {
   getNetworkDisplayName,
   getEnhancedTokenInfo,
   getSurgeTypeDetailed,
+  isLikelyStablecoin,
 } from "../../utils/tokenUtils";
 
 export interface StatCardOptions {
@@ -258,9 +259,11 @@ export class StatCardGenerator {
     const centerY = 200;
     const isUp = surge.direction === "up";
     const alertColor = isUp ? this.successColor : this.dangerColor;
+    const isStablecoin = isLikelyStablecoin(surge.token.symbol, surge.token.name);
     const alertText = getSurgeTypeDetailed(
       surge.surgePercentage,
-      surge.direction
+      surge.direction,
+      isStablecoin
     );
     const emoji = isUp ? "+" : "-"; // Use ASCII-safe characters for cross-platform rendering
 

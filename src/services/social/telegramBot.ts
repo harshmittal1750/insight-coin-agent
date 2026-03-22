@@ -18,6 +18,7 @@ import {
   formatMarketCap,
   shortenAddress,
   isLikelyMemecoin,
+  isLikelyStablecoin,
   getSurgeTypeDetailed,
 } from "../../utils/tokenUtils";
 import * as fs from "fs";
@@ -307,6 +308,7 @@ export class TelegramBotService {
     // Get enhanced token information
     const enhancedInfo = getEnhancedTokenInfo(token);
     const isMemecoin = isLikelyMemecoin(token.symbol, token.name);
+    const isStablecoin = isLikelyStablecoin(token.symbol, token.name);
 
     // Format data
     const priceFormatted = formatPrice(token.current_price);
@@ -341,7 +343,8 @@ export class TelegramBotService {
     const directionEmoji = surge.direction === "down" ? "📉" : "📈";
     const alertType = getSurgeTypeDetailed(
       percentageFormatted,
-      surge.direction
+      surge.direction,
+      isStablecoin
     );
     const rarityIndicator =
       significance === "high"
@@ -350,12 +353,25 @@ export class TelegramBotService {
           ? "⚡ "
           : "";
     const memeIndicator = isMemecoin ? "🐸 " : "";
+    const stablecoinIndicator = isStablecoin && surge.direction === "down" ? "🚨 " : "";
 
     // Build message with HTML formatting
-    let message = `<b>${rarityIndicator}${memeIndicator}$${token.symbol} ${alertType}!</b>\n\n`;
+    let message = `<b>${rarityIndicator}${stablecoinIndicator}${memeIndicator}$${token.symbol} ${alertType}!</b>\n\n`;
     message += `${directionEmoji} <b>${surge.direction === "down" ? "" : "+"}${percentageFormatted}%</b> in ${timeframe}\n`;
     message += `💰 Price: $${priceFormatted}\n`;
     message += `💎 Market Cap: ${mcapFormatted}\n`;
+
+    // Add stablecoin context for drops
+    if (isStablecoin && surge.direction === "down") {
+      const absPercent = Math.abs(surgePercentage);
+      if (absPercent >= 10) {
+        message += `⚠️ <b>Stablecoin lost peg — possible rug or collapse</b>\n`;
+      } else if (absPercent >= 2) {
+        message += `⚠️ <b>Stablecoin depegging — monitor closely</b>\n`;
+      } else {
+        message += `⚠️ <b>Stablecoin drifting from peg</b>\n`;
+      }
+    }
 
     // Add funding rate information if available
     if (fundingRateInfo) {
