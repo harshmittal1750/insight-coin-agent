@@ -30,14 +30,16 @@ const STABLECOINS = [
 ];
 
 const DEPEG_THRESHOLD_PERCENT = 2.0; // Alert when >2% deviation from $1.00
-const COOLDOWN_MS = 30 * 60 * 1000; // 30 minutes between alerts for the same stablecoin
+const FIRST_COOLDOWN_MS = 2 * 24 * 60 * 60 * 1000; // 2 days cooldown after first alert
+const REPEAT_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000; // 1 week cooldown after repeated alerts
 
 export class StablecoinMonitor {
   /**
    * Fetch stablecoin prices from CoinGecko and check for depegs
    */
   async checkForDepegs(
-    lastAlerts: Record<string, number>
+    lastAlerts: Record<string, number>,
+    alertCounts: Record<string, number> = {}
   ): Promise<DepegAlert[]> {
     try {
       const ids = STABLECOINS.map((s) => s.id).join(",");
@@ -72,9 +74,11 @@ export class StablecoinMonitor {
 
         // Only alert when price drops below peg (negative deviation)
         if (deviationPercent < 0 && Math.abs(deviationPercent) >= DEPEG_THRESHOLD_PERCENT) {
-          // Check cooldown
+          // Check cooldown - escalates from 2 days to 1 week after first alert
           const lastAlert = lastAlerts[stablecoin.id];
-          if (lastAlert && now - lastAlert < COOLDOWN_MS) {
+          const priorAlerts = alertCounts[stablecoin.id] || 0;
+          const cooldown = priorAlerts >= 1 ? REPEAT_COOLDOWN_MS : FIRST_COOLDOWN_MS;
+          if (lastAlert && now - lastAlert < cooldown) {
             logger.debug(
               `${stablecoin.symbol} depeg still active but in cooldown`
             );

@@ -647,8 +647,13 @@ export class StateManager {
     return this.state.lastDepegAlerts;
   }
 
+  public getDepegAlertCounts(): Record<string, number> {
+    return this.state.depegAlertCounts;
+  }
+
   public async recordDepegAlert(coinId: string): Promise<void> {
     this.state.lastDepegAlerts[coinId] = Date.now();
+    this.state.depegAlertCounts[coinId] = (this.state.depegAlertCounts[coinId] || 0) + 1;
     await this.saveState();
   }
 
@@ -746,6 +751,7 @@ export class StateManager {
         tweetsThisHour: parsedState.tweetsThisHour || 0,
         postedAirdropIds: parsedState.postedAirdropIds || [],
         lastDepegAlerts: parsedState.lastDepegAlerts || {},
+        depegAlertCounts: parsedState.depegAlertCounts || {},
         volumeHistory: parsedState.volumeHistory || {},
         lastVolumeSpikeAlerts: parsedState.lastVolumeSpikeAlerts || {},
         recentMarketMoves: parsedState.recentMarketMoves || [],
@@ -826,6 +832,7 @@ export class StateManager {
       hourlyResetTimestamp: nextHour,
       postedAirdropIds: [],
       lastDepegAlerts: {},
+      depegAlertCounts: {},
       volumeHistory: {},
       lastVolumeSpikeAlerts: {},
       recentMarketMoves: [],

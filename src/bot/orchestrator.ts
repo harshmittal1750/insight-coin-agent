@@ -2315,7 +2315,8 @@ export class BotOrchestrator {
 
       const { stablecoinMonitor } = await import("../services/detection");
       const lastAlerts = stateManager.getLastDepegAlerts();
-      const alerts = await stablecoinMonitor.checkForDepegs(lastAlerts);
+      const alertCounts = stateManager.getDepegAlertCounts();
+      const alerts = await stablecoinMonitor.checkForDepegs(lastAlerts, alertCounts);
 
       if (alerts.length === 0) {
         logger.info("No stablecoin depegs detected");

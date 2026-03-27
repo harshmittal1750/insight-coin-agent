@@ -320,6 +320,7 @@ export interface BotState {
   hourlyResetTimestamp: Date; // Hourly reset timestamp
   postedAirdropIds: string[]; // Track posted airdrop news IDs to prevent duplicates
   lastDepegAlerts: Record<string, number>; // stablecoin id -> last alert timestamp (ms)
+  depegAlertCounts: Record<string, number>; // stablecoin id -> consecutive alert count
   volumeHistory: Record<string, number[]>; // token id -> rolling volume readings
   lastVolumeSpikeAlerts: Record<string, number>; // token id -> last alert timestamp (ms)
   recentMarketMoves: Array<{ // Track correlated market-wide moves
