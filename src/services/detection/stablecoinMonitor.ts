@@ -70,7 +70,8 @@ export class StablecoinMonitor {
         const price = data.usd as number;
         const deviationPercent = ((price - 1.0) / 1.0) * 100;
 
-        if (Math.abs(deviationPercent) >= DEPEG_THRESHOLD_PERCENT) {
+        // Only alert when price drops below peg (negative deviation)
+        if (deviationPercent < 0 && Math.abs(deviationPercent) >= DEPEG_THRESHOLD_PERCENT) {
           // Check cooldown
           const lastAlert = lastAlerts[stablecoin.id];
           if (lastAlert && now - lastAlert < COOLDOWN_MS) {
