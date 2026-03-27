@@ -2316,7 +2316,12 @@ export class BotOrchestrator {
       const { stablecoinMonitor } = await import("../services/detection");
       const lastAlerts = stateManager.getLastDepegAlerts();
       const alertCounts = stateManager.getDepegAlertCounts();
-      const alerts = await stablecoinMonitor.checkForDepegs(lastAlerts, alertCounts);
+      const { alerts, repeggedCoinIds } = await stablecoinMonitor.checkForDepegs(lastAlerts, alertCounts);
+
+      // Reset alert counts for stablecoins that have recovered their peg
+      for (const coinId of repeggedCoinIds) {
+        await stateManager.resetDepegAlertCount(coinId);
+      }
 
       if (alerts.length === 0) {
         logger.info("No stablecoin depegs detected");

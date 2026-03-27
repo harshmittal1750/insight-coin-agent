@@ -27,6 +27,7 @@ import {
   getEngagementHook,
 } from "../../utils/tokenUtils";
 import { fundingRateService } from "../market-data/fundingRateService";
+import { getStateDir } from "../../utils/paths";
 
 export class TwitterBot {
   private readonly twitterClient: TwitterApi;
@@ -542,8 +543,7 @@ export class TwitterBot {
     }
   }
 
-  private readonly connectionCacheFile =
-    "./state/twitter-connection-cache.json";
+  private readonly connectionCacheFile = `${getStateDir()}/twitter-connection-cache.json`;
 
   private async getConnectionTestCache(): Promise<{
     username: string;

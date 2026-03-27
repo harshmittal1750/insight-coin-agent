@@ -8,6 +8,7 @@ import {
 } from "../../types";
 import { config } from "../../config";
 import { logger } from "../../utils/logger";
+import { getStateDir } from "../../utils/paths";
 import { subHours, isAfter, startOfDay } from "date-fns";
 
 export class StateManager {
@@ -16,7 +17,7 @@ export class StateManager {
   private readonly duplicatePreventionHours: number;
 
   constructor() {
-    this.stateFilePath = join(process.cwd(), "state", "bot-state.json");
+    this.stateFilePath = join(getStateDir(), "bot-state.json");
     this.duplicatePreventionHours =
       config.surgeDetection.duplicatePreventionHours;
     this.state = this.createInitialState();
@@ -657,6 +658,15 @@ export class StateManager {
     await this.saveState();
   }
 
+  public async resetDepegAlertCount(coinId: string): Promise<void> {
+    if (this.state.depegAlertCounts[coinId]) {
+      this.state.depegAlertCounts[coinId] = 0;
+      delete this.state.lastDepegAlerts[coinId];
+      await this.saveState();
+      logger.info(`Reset depeg alert state for ${coinId} (coin re-pegged)`);
+    }
+  }
+
   // --- Volume spike state ---
 
   public getVolumeHistory(): Record<string, number[]> {
@@ -789,7 +799,7 @@ export class StateManager {
    * Ensure the state directory exists
    */
   private async ensureStateDirectory(): Promise<void> {
-    const stateDir = join(process.cwd(), "state");
+    const stateDir = getStateDir();
     try {
       await fs.mkdir(stateDir, { recursive: true });
     } catch (error) {

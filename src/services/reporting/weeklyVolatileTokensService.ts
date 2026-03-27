@@ -2,6 +2,7 @@ import { createCanvas, registerFont, CanvasRenderingContext2D, loadImage } from 
 import { writeFileSync, mkdirSync, existsSync } from "fs";
 import { join } from "path";
 import { logger } from "../../utils/logger";
+import { getChartsDir } from "../../utils/paths";
 import { PostModel, TokenHistoryModel } from "../database/models";
 import { databaseService } from "../database/connection";
 import { subDays, startOfDay, endOfDay } from "date-fns";
@@ -36,7 +37,7 @@ export interface WeeklyVolatileTokensResult {
 }
 
 export class WeeklyVolatileTokensService {
-  private readonly outputDir = "charts";
+  private readonly outputDir = getChartsDir();
 
   constructor() {
     // Ensure charts directory exists

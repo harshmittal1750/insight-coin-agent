@@ -40,7 +40,7 @@ export class StablecoinMonitor {
   async checkForDepegs(
     lastAlerts: Record<string, number>,
     alertCounts: Record<string, number> = {}
-  ): Promise<DepegAlert[]> {
+  ): Promise<{ alerts: DepegAlert[]; repeggedCoinIds: string[] }> {
     try {
       const ids = STABLECOINS.map((s) => s.id).join(",");
       const apiKey = config.crypto.apiKey;
@@ -63,6 +63,7 @@ export class StablecoinMonitor {
       );
 
       const alerts: DepegAlert[] = [];
+      const repeggedCoinIds: string[] = [];
       const now = Date.now();
 
       for (const stablecoin of STABLECOINS) {
@@ -71,6 +72,15 @@ export class StablecoinMonitor {
 
         const price = data.usd as number;
         const deviationPercent = ((price - 1.0) / 1.0) * 100;
+
+        // If price is back within peg threshold, mark for reset so future depegs start fresh
+        if (Math.abs(deviationPercent) < DEPEG_THRESHOLD_PERCENT) {
+          if (alertCounts[stablecoin.id]) {
+            repeggedCoinIds.push(stablecoin.id);
+            logger.info(`${stablecoin.symbol} has re-pegged, marking for alert count reset`);
+          }
+          continue;
+        }
 
         // Only alert when price drops below peg (negative deviation)
         if (deviationPercent < 0 && Math.abs(deviationPercent) >= DEPEG_THRESHOLD_PERCENT) {
@@ -101,14 +111,14 @@ export class StablecoinMonitor {
         }
       }
 
-      return alerts;
+      return { alerts, repeggedCoinIds };
     } catch (error) {
       if (axios.isAxiosError(error)) {
         logger.error("Failed to check stablecoin prices:", error.message);
       } else {
         logger.error("Unexpected error checking stablecoins:", error);
       }
-      return [];
+      return { alerts: [], repeggedCoinIds: [] };
     }
   }
 }

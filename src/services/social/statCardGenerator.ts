@@ -12,6 +12,7 @@ import {
   getSurgeTypeDetailed,
   isLikelyStablecoin,
 } from "../../utils/tokenUtils";
+import { getChartsDir } from "../../utils/paths";
 
 export interface StatCardOptions {
   surge: SurgeDetection;
@@ -48,7 +49,7 @@ export class StatCardGenerator {
   private readonly textPrimary = "#0F172A"; // Dark blue/black for text
   private readonly textSecondary = "#64748B"; // Medium gray for secondary text
   private readonly borderColor = "#E2E8F0"; // Light gray for borders
-  private readonly outputDir = "./charts";
+  private readonly outputDir = getChartsDir();
   private readonly logoPath = "./chain_alpha_ai.png";
   private fontsRegistered = false;
 

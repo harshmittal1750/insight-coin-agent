@@ -2,6 +2,7 @@ import { createCanvas, registerFont, CanvasRenderingContext2D, loadImage } from 
 import { writeFileSync, mkdirSync, existsSync } from "fs";
 import { join } from "path";
 import { logger } from "../../utils/logger";
+import { getChartsDir } from "../../utils/paths";
 import { enhancedPriceFetcher } from "../market-data/enhancedPriceFetcher";
 import { PriceData } from "../../types";
 import fetch from "node-fetch";
@@ -23,7 +24,7 @@ export interface WeeklyHotProjectsResult {
 }
 
 export class WeeklyHotProjectsService {
-  private readonly outputDir = "charts";
+  private readonly outputDir = getChartsDir();
   private readonly minMarketCap = 1_000_000_000; // $1B minimum market cap
 
   constructor() {
