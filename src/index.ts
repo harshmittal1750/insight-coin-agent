@@ -276,9 +276,9 @@ class CryptoSurgeBot {
     console.log(`   Last Run: ${status.state.lastRunTimestamp}`);
     console.log(`   Processed Surges: ${status.state.processedSurges.length}`);
     console.log("\n🎯 Surge Thresholds:");
-    console.log(`   10 min: ${status.config.surgeThresholds["10min"]}%`);
-    console.log(`   30 min: ${status.config.surgeThresholds["30min"]}%`);
+    console.log(`   5 min: ${status.config.surgeThresholds["5min"]}%`);
     console.log(`   1 hour: ${status.config.surgeThresholds["1hour"]}%`);
+    console.log(`   6 hour: ${status.config.surgeThresholds["6hour"]}%`);
     console.log("");
   }
 

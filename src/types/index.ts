@@ -8,9 +8,13 @@ export interface PriceData {
   price_change_1h: number;
   price_change_24h: number;
   price_change_7d?: number; // Optional 7-day change for weekly analysis
+  price_change_5m?: number; // 5-minute change from GeckoTerminal
+  price_change_6h?: number; // 6-hour change from GeckoTerminal
   volume_24h: number;
   market_cap: number;
   last_updated: Date;
+  pool_created_at?: Date; // Pool/token creation date for age filtering
+  network?: string; // Network/chain the token is on
 }
 
 // Nansen smart money flow data from flow-intelligence endpoint
@@ -34,7 +38,7 @@ export interface NansenSmartMoneyData {
 export interface SurgeDetection {
   token: PriceData;
   surgePercentage: number;
-  timeframe: "10min" | "30min" | "1hour";
+  timeframe: "5min" | "1hour" | "6hour";
   volumeIncrease: number;
   timestamp: Date;
   significance: "low" | "medium" | "high";
@@ -68,7 +72,7 @@ export interface PriceSurgeFeature extends BaseFeature {
   token: PriceData;
   surgePercentage: number;
   direction: "up" | "down";
-  timeframe: "10min" | "30min" | "1hour";
+  timeframe: "5min" | "1hour" | "6hour";
   volumeIncrease: number;
 }
 
@@ -187,6 +191,8 @@ export interface ProcessedSurge {
   tweetId: string | undefined;
   direction?: "up" | "down" | undefined;
   uniqueId?: string | undefined; // For preventing exact duplicates
+  network?: string; // Chain/network for cascade prevention
+  tokenType?: "memecoin" | "stablecoin" | "lst" | "regular"; // Token category for cascade prevention
 }
 
 // Feature scheduling configuration
@@ -199,12 +205,12 @@ export interface FeatureSchedule {
 
 export interface FeatureConfig {
   price_surge: FeatureSchedule & {
-    positiveThreshold10Min: number;
-    positiveThreshold30Min: number;
+    positiveThreshold5Min: number;
     positiveThreshold1Hour: number;
-    negativeThreshold10Min: number;
-    negativeThreshold30Min: number;
+    positiveThreshold6Hour: number;
+    negativeThreshold5Min: number;
     negativeThreshold1Hour: number;
+    negativeThreshold6Hour: number;
     volumeThresholdMultiplier: number;
   };
   volume_spike: FeatureSchedule & {
@@ -316,6 +322,12 @@ export interface BotState {
   lastDepegAlerts: Record<string, number>; // stablecoin id -> last alert timestamp (ms)
   volumeHistory: Record<string, number[]>; // token id -> rolling volume readings
   lastVolumeSpikeAlerts: Record<string, number>; // token id -> last alert timestamp (ms)
+  recentMarketMoves: Array<{ // Track correlated market-wide moves
+    timestamp: number;
+    direction: "up" | "down";
+    leaderSymbol: string;
+    correlatedSymbols: string[];
+  }>;
 }
 
 // Stablecoin depeg alert data

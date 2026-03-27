@@ -369,6 +369,75 @@ export function isLikelyStablecoin(symbol: string, name: string): boolean {
 }
 
 /**
+ * Known wrapped token symbols
+ */
+const WRAPPED_TOKEN_SYMBOLS = new Set([
+  "WETH", "WBTC", "WBNB", "WSOL", "WAVAX", "WMATIC", "WFTM",
+  "WONE", "WCELO", "WKLAY", "WGLMR", "WMOVR", "WROSE", "WXDAI",
+  "WFIL", "WHBAR", "WCRO", "WTRX",
+]);
+
+/**
+ * Check if token is likely a wrapped version of another asset
+ */
+export function isLikelyWrappedToken(symbol: string, name: string): boolean {
+  const upperSymbol = symbol.toUpperCase();
+
+  if (WRAPPED_TOKEN_SYMBOLS.has(upperSymbol)) return true;
+
+  // Check symbol pattern: starts with W followed by known base asset
+  const wrappedPattern = /^W(ETH|BTC|BNB|SOL|AVAX|MATIC|FTM|ONE|CELO|KLAY|GLMR|MOVR|ROSE|XDA|FIL|HBAR|CRO|TRX)$/i;
+  if (wrappedPattern.test(upperSymbol)) return true;
+
+  // Check name for "Wrapped"
+  if (/\bwrapped\b/i.test(name)) return true;
+
+  return false;
+}
+
+/**
+ * Known liquid staking token symbols
+ */
+const LST_SYMBOLS = new Set([
+  // Ethereum LSTs
+  "STETH", "RETH", "CBETH", "WSTETH", "METH", "SWETH", "FRXETH",
+  "SFRXETH", "ANKRETH", "OSETH", "OETH", "ETHX", "INST",
+  // Solana LSTs
+  "MSOL", "JITOSOL", "BSOL", "STSOL", "SCNSOL", "JUPSOL", "VSOL",
+  "LAINE", "DAOSOL", "HUBSOL",
+  // Other chain LSTs
+  "SMATIC", "STMATIC", "SBNB", "ANKRBNB", "SAVAX", "STKSOL",
+]);
+
+/**
+ * Check if token is a liquid staking token (LST)
+ */
+export function isLikelyLST(symbol: string, name: string): boolean {
+  const upperSymbol = symbol.toUpperCase();
+
+  if (LST_SYMBOLS.has(upperSymbol)) return true;
+
+  // Check name patterns
+  const lstPatterns = [
+    /\bliquid\s*stak/i,
+    /\bstaked\s*(eth|sol|bnb|avax|matic|atom)/i,
+  ];
+
+  if (lstPatterns.some((p) => p.test(name))) return true;
+
+  return false;
+}
+
+/**
+ * Get the token age in days from pool_created_at, or null if unknown
+ */
+export function getTokenAgeDays(poolCreatedAt?: Date): number | null {
+  if (!poolCreatedAt) return null;
+  const ageMs = Date.now() - new Date(poolCreatedAt).getTime();
+  return ageMs / (1000 * 60 * 60 * 24);
+}
+
+/**
  * Get quality score for token based on various factors
  */
 export function getTokenQualityScore(
@@ -537,4 +606,142 @@ export function getSurgeTypeDetailed(
     }
     return SURGE_ALERTS.up.default;
   }
+}
+
+// ─── Phase 3: Dynamic Hashtags & Engagement ───
+
+/**
+ * Token category mapping for hashtags
+ */
+const TOKEN_CATEGORIES: Record<string, string> = {
+  // DeFi
+  UNI: "#DeFi", AAVE: "#DeFi", MKR: "#DeFi", CRV: "#DeFi", COMP: "#DeFi",
+  SNX: "#DeFi", SUSHI: "#DeFi", YFI: "#DeFi", "1INCH": "#DeFi", BAL: "#DeFi",
+  DYDX: "#DeFi", GMX: "#DeFi", PENDLE: "#DeFi", CAKE: "#DeFi", JUP: "#DeFi",
+  RAY: "#DeFi", ORCA: "#DeFi",
+  // Gaming
+  AXS: "#GameFi", SAND: "#GameFi", MANA: "#GameFi", GALA: "#GameFi",
+  ILV: "#GameFi", IMX: "#GameFi", RONIN: "#GameFi", BEAM: "#GameFi",
+  PRIME: "#GameFi", PIXEL: "#GameFi",
+  // AI
+  FET: "#AI", AGIX: "#AI", OCEAN: "#AI", RNDR: "#AI", TAO: "#AI",
+  ARKM: "#AI", WLD: "#AI", AKT: "#AI", AIOZ: "#AI", NEAR: "#AI",
+  // L1
+  SOL: "#L1", AVAX: "#L1", ADA: "#L1", DOT: "#L1", ATOM: "#L1",
+  SUI: "#L1", APT: "#L1", SEI: "#L1", TIA: "#L1", INJ: "#L1",
+  HBAR: "#L1", ALGO: "#L1", FTM: "#L1", EGLD: "#L1",
+  // L2
+  ARB: "#L2", OP: "#L2", MATIC: "#L2", STRK: "#L2", ZK: "#L2",
+  SCROLL: "#L2", MANTA: "#L2", METIS: "#L2", BOBA: "#L2",
+  // RWA
+  ONDO: "#RWA", CPOOL: "#RWA", TRU: "#RWA", MAPLE: "#RWA",
+  // Infrastructure
+  LINK: "#Infra", GRT: "#Infra", FIL: "#Infra", AR: "#Infra",
+  PYTH: "#Infra", API3: "#Infra", BAND: "#Infra",
+};
+
+/**
+ * Movement context hashtags with rotation
+ */
+const MOVEMENT_HASHTAGS = {
+  up_extreme: ["#Moonshot", "#Parabolic", "#ToTheMoon"],
+  up_high: ["#Rally", "#Breakout", "#Bullish"],
+  up_moderate: ["#Pump", "#GreenCandle", "#Bullish"],
+  down_extreme: ["#Crash", "#Capitulation", "#MassiveDrop"],
+  down_high: ["#Selloff", "#BearishDrop", "#RedAlert"],
+  down_moderate: ["#Dip", "#BuyTheDip", "#Correction"],
+};
+
+// Module-level counter for hashtag rotation
+let hashtagRotationCounter = 0;
+
+/**
+ * Get a category hashtag for a token
+ */
+export function getTokenCategoryHashtag(symbol: string): string {
+  return TOKEN_CATEGORIES[symbol.toUpperCase()] || "#Crypto";
+}
+
+/**
+ * Generate dynamic, varied hashtags for a surge alert
+ */
+export function generateDynamicHashtags(
+  token: PriceData,
+  direction: "up" | "down",
+  percentage: number,
+  significance: "low" | "medium" | "high",
+  isStablecoin: boolean,
+  isMemecoin: boolean,
+  network?: string
+): string[] {
+  hashtagRotationCounter++;
+  const absPercent = Math.abs(percentage);
+
+  const hashtags: string[] = [];
+
+  // 1. Always include token symbol
+  hashtags.push("#" + token.symbol);
+
+  // 2. Category hashtag
+  if (isStablecoin) {
+    hashtags.push("#Stablecoin");
+  } else if (isMemecoin) {
+    hashtags.push("#Memecoin");
+  } else {
+    hashtags.push(getTokenCategoryHashtag(token.symbol));
+  }
+
+  // 3. Movement context (rotated)
+  if (isStablecoin && direction === "down") {
+    hashtags.push("#Depeg");
+  } else {
+    let movementKey: keyof typeof MOVEMENT_HASHTAGS;
+    if (direction === "up") {
+      movementKey = absPercent > 30 ? "up_extreme" : absPercent > 10 ? "up_high" : "up_moderate";
+    } else {
+      movementKey = absPercent > 30 ? "down_extreme" : absPercent > 10 ? "down_high" : "down_moderate";
+    }
+    const options = MOVEMENT_HASHTAGS[movementKey];
+    hashtags.push(options[hashtagRotationCounter % options.length]!);
+  }
+
+  // 4. Network hashtag (on alternating cycles for variety)
+  if (network && hashtagRotationCounter % 2 === 0) {
+    const networkName = getNetworkDisplayName(network);
+    if (networkName) {
+      hashtags.push("#" + networkName);
+    }
+  }
+
+  // 5. Significance bonus
+  if (significance === "high") {
+    hashtags.push("#RareGem");
+  }
+
+  // Max 5 hashtags for Twitter
+  return hashtags.slice(0, 5);
+}
+
+/**
+ * Engagement hooks — rotate through CTAs every few tweets
+ */
+const ENGAGEMENT_HOOKS = [
+  "\nWhat's your target?",
+  "\nBullish or bearish?",
+  "\nAre you in?",
+  "\nReply with your PT",
+];
+
+let engagementCounter = 0;
+
+/**
+ * Get an engagement hook (returns one every 3rd call, empty otherwise)
+ */
+export function getEngagementHook(): string {
+  engagementCounter++;
+  if (engagementCounter % 3 === 0) {
+    const idx = Math.floor(engagementCounter / 3) % ENGAGEMENT_HOOKS.length;
+    return ENGAGEMENT_HOOKS[idx] ?? "";
+  }
+  return "";
 }

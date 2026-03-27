@@ -771,9 +771,9 @@ export class StatCardGenerator {
    */
   private formatTimeframe(timeframe: string): string {
     const map: Record<string, string> = {
-      "10min": "10 Minutes",
-      "30min": "30 Minutes",
+      "5min": "5 Minutes",
       "1hour": "1 Hour",
+      "6hour": "6 Hours",
     };
     return map[timeframe] || timeframe;
   }

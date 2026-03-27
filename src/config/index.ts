@@ -95,23 +95,23 @@ export class ConfigManager {
         ),
         maxPerDay: parseInt(process.env.FEATURE_PRICE_SURGE_MAX_PER_DAY || "8"),
         priority: parseInt(process.env.FEATURE_PRICE_SURGE_PRIORITY || "8"),
-        positiveThreshold10Min: parseInt(
-          process.env.SURGE_POSITIVE_THRESHOLD_10MIN || "5",
-        ),
-        positiveThreshold30Min: parseInt(
-          process.env.SURGE_POSITIVE_THRESHOLD_30MIN || "10",
+        positiveThreshold5Min: parseInt(
+          process.env.SURGE_POSITIVE_THRESHOLD_5MIN || "5",
         ),
         positiveThreshold1Hour: parseInt(
-          process.env.SURGE_POSITIVE_THRESHOLD_1HOUR || "15",
+          process.env.SURGE_POSITIVE_THRESHOLD_1HOUR || "10",
         ),
-        negativeThreshold10Min: parseInt(
-          process.env.SURGE_NEGATIVE_THRESHOLD_10MIN || "-5",
+        positiveThreshold6Hour: parseInt(
+          process.env.SURGE_POSITIVE_THRESHOLD_6HOUR || "15",
         ),
-        negativeThreshold30Min: parseInt(
-          process.env.SURGE_NEGATIVE_THRESHOLD_30MIN || "-10",
+        negativeThreshold5Min: parseInt(
+          process.env.SURGE_NEGATIVE_THRESHOLD_5MIN || "-5",
         ),
         negativeThreshold1Hour: parseInt(
-          process.env.SURGE_NEGATIVE_THRESHOLD_1HOUR || "-15",
+          process.env.SURGE_NEGATIVE_THRESHOLD_1HOUR || "-10",
+        ),
+        negativeThreshold6Hour: parseInt(
+          process.env.SURGE_NEGATIVE_THRESHOLD_6HOUR || "-15",
         ),
         volumeThresholdMultiplier: parseFloat(
           process.env.SURGE_VOLUME_THRESHOLD_MULTIPLIER || "2",
@@ -240,8 +240,8 @@ export class ConfigManager {
     // Validate feature surge thresholds
     const priceFeature = this.config.features.price_surge;
     if (
-      priceFeature.positiveThreshold10Min < 1 ||
-      priceFeature.positiveThreshold10Min > 100
+      priceFeature.positiveThreshold5Min < 1 ||
+      priceFeature.positiveThreshold5Min > 100
     ) {
       errors.push(
         "FEATURE_PRICE_SURGE positive thresholds must be between 1 and 100",

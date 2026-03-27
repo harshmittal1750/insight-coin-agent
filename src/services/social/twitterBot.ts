@@ -22,6 +22,9 @@ import {
   isLikelyStablecoin,
   getTokenQualityScore,
   getSurgeTypeDetailed,
+  getTokenAgeDays,
+  generateDynamicHashtags,
+  getEngagementHook,
 } from "../../utils/tokenUtils";
 import { fundingRateService } from "../market-data/fundingRateService";
 
@@ -184,6 +187,15 @@ export class TwitterBot {
       }
     }
 
+    // Add token age warning for new tokens
+    const tokenAgeDays = getTokenAgeDays(token.pool_created_at);
+    if (tokenAgeDays !== null && tokenAgeDays < 7) {
+      const ageLabel = tokenAgeDays < 1
+        ? `${Math.round(tokenAgeDays * 24)}h`
+        : `${Math.round(tokenAgeDays)}d`;
+      content += `🆕 New token (${ageLabel} old) — higher risk\n`;
+    }
+
     // Add funding rate information if available
     if (fundingRateInfo) {
       content += fundingRateInfo;
@@ -303,28 +315,27 @@ export class TwitterBot {
       }
     }
 
-    // Add engaging hashtags that users follow
-    const hashtags = [
-      "#" + token.symbol,
-      enhancedInfo?.network
-        ? "#" + getNetworkDisplayName(enhancedInfo.network)
-        : "",
-      isStablecoin ? "#Stablecoin" : isMemecoin ? "#Memecoin" : "#Crypto",
-      isStablecoin && surge.direction === "down"
-        ? "#Depeg"
-        : surge.direction === "down"
-          ? "#Dip"
-          : "#Pump",
-      significance === "high" ? "#RareGem" : "",
-    ].filter(Boolean);
+    // Dynamic, varied hashtags
+    const hashtags = generateDynamicHashtags(
+      token,
+      surge.direction,
+      surgePercentage,
+      significance,
+      isStablecoin,
+      isMemecoin,
+      enhancedInfo?.network || token.network
+    );
     const hashtagString = "\n\n" + hashtags.join(" ");
 
     // Add disclaimer
     const disclaimer = "\n⚠️ NFA • DYOR";
 
+    // Engagement hook (every 3rd tweet)
+    const engagementHook = getEngagementHook();
+
     // Build the final tweet with priority ordering
     const potentialFooter =
-      analysisSnippet + tradingLink + referralLink + disclaimer + hashtagString;
+      analysisSnippet + tradingLink + referralLink + engagementHook + disclaimer + hashtagString;
 
     // Check if everything fits
     if (content.length + potentialFooter.length <= this.maxTweetLength) {
@@ -350,6 +361,12 @@ export class TwitterBot {
       if (referralLink && referralLink.length <= remainingSpace) {
         content += referralLink;
         remainingSpace -= referralLink.length;
+      }
+
+      // Add engagement hook if it fits
+      if (engagementHook && engagementHook.length <= remainingSpace) {
+        content += engagementHook;
+        remainingSpace -= engagementHook.length;
       }
 
       // Add hashtags if they fit

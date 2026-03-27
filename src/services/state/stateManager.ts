@@ -152,7 +152,9 @@ export class StateManager {
     tokenSymbol: string,
     surgePercentage: number,
     tweetId?: string,
-    direction?: "up" | "down"
+    direction?: "up" | "down",
+    network?: string,
+    tokenType?: "memecoin" | "stablecoin" | "lst" | "regular"
   ): Promise<void> {
     const uniqueId = `${tokenSymbol}_${direction || "unknown"}_${Math.abs(surgePercentage).toFixed(1)}_${Date.now()}`;
 
@@ -163,6 +165,8 @@ export class StateManager {
       tweetId,
       direction,
       uniqueId,
+      ...(network !== undefined && { network }),
+      ...(tokenType !== undefined && { tokenType }),
     };
 
     this.state.processedSurges.push(processedSurge);
@@ -178,6 +182,111 @@ export class StateManager {
           : "movement";
     logger.info(
       `📝 Recorded processed ${directionText} for ${tokenSymbol} (${surgePercentage.toFixed(2)}%)`
+    );
+  }
+
+  /**
+   * Check if posting this surge would violate cascade prevention rules:
+   * - Max 2 consecutive same-direction posts
+   * - Max 2 same-network posts in 4 hours
+   * - Max 2 same-type (memecoin) posts in 4 hours
+   */
+  public wouldViolateCascadeRules(
+    direction: "up" | "down",
+    network?: string,
+    tokenType?: string
+  ): boolean {
+    const cutoff = subHours(new Date(), 4);
+    const recentSurges = this.state.processedSurges
+      .filter(
+        (s) =>
+          isAfter(s.timestamp, cutoff) &&
+          s.tokenSymbol !== "WEEKLY_HOT_PROJECTS"
+      )
+      .sort(
+        (a, b) =>
+          new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+      );
+
+    if (recentSurges.length < 2) return false;
+
+    // Rule 1: Max 2 consecutive same-direction posts
+    const last2 = recentSurges.slice(0, 2);
+    if (last2.every((s) => s.direction === direction)) {
+      logger.info(
+        `🚫 Cascade rule: 3rd consecutive ${direction} post blocked`
+      );
+      return true;
+    }
+
+    // Rule 2: Max 2 same-network posts in 4 hours
+    if (network) {
+      const sameNetworkCount = recentSurges.filter(
+        (s) => s.network === network
+      ).length;
+      if (sameNetworkCount >= 2) {
+        logger.info(
+          `🚫 Cascade rule: 3rd ${network} post in 4h blocked`
+        );
+        return true;
+      }
+    }
+
+    // Rule 3: Max 2 same token type (memecoin, stablecoin) in 4 hours
+    if (tokenType && tokenType !== "regular") {
+      const sameTypeCount = recentSurges.filter(
+        (s) => s.tokenType === tokenType
+      ).length;
+      if (sameTypeCount >= 2) {
+        logger.info(
+          `🚫 Cascade rule: 3rd ${tokenType} post in 4h blocked`
+        );
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  /**
+   * Record a market-wide move to prevent correlated assets from posting later
+   */
+  public async recordMarketWideMove(
+    direction: "up" | "down",
+    leaderSymbol: string,
+    correlatedSymbols: string[]
+  ): Promise<void> {
+    if (!this.state.recentMarketMoves) {
+      this.state.recentMarketMoves = [];
+    }
+
+    this.state.recentMarketMoves.push({
+      timestamp: Date.now(),
+      direction,
+      leaderSymbol,
+      correlatedSymbols,
+    });
+
+    // Cleanup moves older than 8 hours
+    const cutoff = Date.now() - 8 * 60 * 60 * 1000;
+    this.state.recentMarketMoves = this.state.recentMarketMoves.filter(
+      (m) => m.timestamp > cutoff
+    );
+
+    await this.saveState();
+  }
+
+  /**
+   * Check if a token was part of a recent market-wide move
+   */
+  public isPartOfRecentMarketMove(tokenSymbol: string): boolean {
+    if (!this.state.recentMarketMoves) return false;
+
+    const cutoff = Date.now() - 4 * 60 * 60 * 1000; // 4 hours
+    return this.state.recentMarketMoves.some(
+      (m) =>
+        m.timestamp > cutoff &&
+        m.correlatedSymbols.includes(tokenSymbol)
     );
   }
 
@@ -639,6 +748,7 @@ export class StateManager {
         lastDepegAlerts: parsedState.lastDepegAlerts || {},
         volumeHistory: parsedState.volumeHistory || {},
         lastVolumeSpikeAlerts: parsedState.lastVolumeSpikeAlerts || {},
+        recentMarketMoves: parsedState.recentMarketMoves || [],
       };
 
       logger.info(
@@ -718,6 +828,7 @@ export class StateManager {
       lastDepegAlerts: {},
       volumeHistory: {},
       lastVolumeSpikeAlerts: {},
+      recentMarketMoves: [],
     };
   }
 

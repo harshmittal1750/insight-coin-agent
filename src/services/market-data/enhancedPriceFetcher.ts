@@ -307,6 +307,11 @@ export class EnhancedPriceFetcher {
       volume_24h: token.volume_24h,
       market_cap: token.market_cap,
       last_updated: token.last_updated,
+      // Preserve enhanced metadata for downstream consumers
+      ...(token.price_change_5m !== undefined && { price_change_5m: token.price_change_5m }),
+      ...(token.price_change_6h !== undefined && { price_change_6h: token.price_change_6h }),
+      ...(token.pool_created_at && { pool_created_at: token.pool_created_at }),
+      ...(token.network && { network: token.network }),
     };
   }
 

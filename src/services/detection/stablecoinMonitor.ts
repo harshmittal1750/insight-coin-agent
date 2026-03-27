@@ -29,7 +29,7 @@ const STABLECOINS = [
   { id: "origin-dollar", symbol: "OUSD", name: "Origin Dollar" },
 ];
 
-const DEPEG_THRESHOLD_PERCENT = 0.5; // Alert when >0.5% deviation from $1.00
+const DEPEG_THRESHOLD_PERCENT = 2.0; // Alert when >2% deviation from $1.00
 const COOLDOWN_MS = 30 * 60 * 1000; // 30 minutes between alerts for the same stablecoin
 
 export class StablecoinMonitor {

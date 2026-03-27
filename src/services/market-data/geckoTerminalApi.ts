@@ -1,5 +1,6 @@
 import axios, { AxiosInstance } from "axios";
 import { logger } from "../../utils/logger";
+import { isLikelyWrappedToken, isLikelyStablecoin } from "../../utils/tokenUtils";
 
 // GeckoTerminal API interfaces
 export interface GeckoTerminalNetwork {
@@ -615,21 +616,14 @@ export class GeckoTerminalAPI {
    * Filter for interesting tokens (avoid stablecoins, wrapped tokens, etc.)
    */
   private isInterestingToken(token: EnhancedTokenData): boolean {
-    const symbol = token.symbol.toLowerCase();
-    const name = token.name.toLowerCase();
-
-    // Skip stablecoins
-    const stablecoins = ["usdt", "usdc", "dai", "busd", "frax", "tusd", "usdd"];
-    if (stablecoins.some((stable) => symbol.includes(stable))) {
+    // Skip stablecoins (using shared detection)
+    if (isLikelyStablecoin(token.symbol, token.name)) {
       return false;
     }
 
-    // Skip wrapped tokens (unless it's a memecoin with wrapped in name)
-    if (symbol.startsWith("w") && !token.is_memecoin) {
-      const unwrapped = symbol.slice(1);
-      if (["eth", "btc", "bnb", "sol", "avax", "matic"].includes(unwrapped)) {
-        return false;
-      }
+    // Skip wrapped tokens (using shared detection)
+    if (isLikelyWrappedToken(token.symbol, token.name) && !token.is_memecoin) {
+      return false;
     }
 
     // Skip if price is too low (likely spam)

@@ -13,6 +13,11 @@ import { databaseService } from "../services/database";
 import { postDatabase } from "../services/database";
 import { config } from "../config";
 import {
+  isLikelyMemecoin,
+  isLikelyStablecoin,
+  isLikelyLST,
+} from "../utils/tokenUtils";
+import {
   logger,
   logBotStarted,
   logBotStopped,
@@ -170,7 +175,7 @@ export class BotOrchestrator {
         );
       });
 
-      // Step 3: Filter and prioritize surges (use lower threshold for gem hunting)
+      // Step 3: Filter and prioritize surges
       const minMarketCap = parseInt(
         process.env.SURGE_MIN_MARKET_CAP || "250000",
       ); // $250K for aggressive gem hunting
@@ -178,9 +183,16 @@ export class BotOrchestrator {
         rawSurges,
         minMarketCap,
       );
-      const prioritizedSurges = surgeDetector.prioritizeSurges(filteredSurges);
 
-      // Step 4: Check for duplicates and rate limits
+      // Step 3.1: Filter by token age (skip tokens < MIN_TOKEN_AGE_HOURS old)
+      const ageFilteredSurges = surgeDetector.filterByTokenAge(filteredSurges);
+
+      // Step 3.2: Cluster correlated assets (prevent BTC+ETH+SOL spam)
+      const declusteredSurges = surgeDetector.clusterCorrelatedSurges(ageFilteredSurges);
+
+      const prioritizedSurges = surgeDetector.prioritizeSurges(declusteredSurges);
+
+      // Step 4: Check for duplicates, rate limits, and cascade rules
       logger.info(
         `🔍 Filtering ${prioritizedSurges.length} prioritized surges...`,
       );
@@ -464,6 +476,36 @@ export class BotOrchestrator {
       ) {
         logDuplicateSkipped(surge.token.symbol, new Date());
         continue;
+      }
+
+      // Check if token was part of a recent market-wide move (correlated)
+      if (stateManager.isPartOfRecentMarketMove(surge.token.symbol)) {
+        logger.info(
+          `🔗 Skipping ${surge.token.symbol} — part of recent market-wide move`,
+        );
+        continue;
+      }
+
+      // Check cascade prevention rules (direction, network, token type diversity)
+      const tokenType = isLikelyMemecoin(surge.token.symbol, surge.token.name)
+        ? "memecoin"
+        : isLikelyStablecoin(surge.token.symbol, surge.token.name)
+          ? "stablecoin"
+          : isLikelyLST(surge.token.symbol, surge.token.name)
+            ? "lst"
+            : "regular";
+
+      if (
+        stateManager.wouldViolateCascadeRules(
+          surge.direction,
+          surge.token.network,
+          tokenType,
+        )
+      ) {
+        logger.info(
+          `⏭️ Skipping ${surge.token.symbol} — cascade prevention`,
+        );
+        continue; // Try next surge instead of stopping
       }
 
       // Check rate limits
@@ -751,11 +793,21 @@ export class BotOrchestrator {
           }
 
           // ✅ SUCCESS - Record the surge as processed ONLY after successful post
+          const surgeTokenType = isLikelyMemecoin(surge.token.symbol, surge.token.name)
+            ? "memecoin" as const
+            : isLikelyStablecoin(surge.token.symbol, surge.token.name)
+              ? "stablecoin" as const
+              : isLikelyLST(surge.token.symbol, surge.token.name)
+                ? "lst" as const
+                : "regular" as const;
+
           await stateManager.recordProcessedSurge(
             surge.token.symbol,
             surge.surgePercentage,
             tweetId,
             surge.direction,
+            surge.token.network,
+            surgeTokenType,
           );
 
           // Increment tweet counter
@@ -1209,9 +1261,9 @@ export class BotOrchestrator {
         checkIntervalMinutes: config.bot.checkIntervalMinutes,
         maxTweetsPerHour: config.bot.maxTweetsPerHour,
         surgeThresholds: {
-          "10min": config.features.price_surge.positiveThreshold10Min,
-          "30min": config.features.price_surge.positiveThreshold30Min,
+          "5min": config.features.price_surge.positiveThreshold5Min,
           "1hour": config.features.price_surge.positiveThreshold1Hour,
+          "6hour": config.features.price_surge.positiveThreshold6Hour,
         },
       },
     };

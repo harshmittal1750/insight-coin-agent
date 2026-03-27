@@ -1,64 +1,90 @@
 import { PriceData, SurgeDetection } from "../../types";
 import { config } from "../../config";
 import { logger, logSurgeDetected } from "../../utils/logger";
+import {
+  isLikelyWrappedToken,
+  isLikelyLST,
+} from "../../utils/tokenUtils";
+
+// Minimum token age in hours before we include it in surge detection
+const MIN_TOKEN_AGE_HOURS = parseInt(
+  process.env.MIN_TOKEN_AGE_HOURS || "24"
+);
 
 export class SurgeDetector {
   private readonly positiveThresholds = {
-    "10min": config.features.price_surge.positiveThreshold10Min,
-    "30min": config.features.price_surge.positiveThreshold30Min,
+    "5min": config.features.price_surge.positiveThreshold5Min,
     "1hour": config.features.price_surge.positiveThreshold1Hour,
+    "6hour": config.features.price_surge.positiveThreshold6Hour,
   };
 
   private readonly negativeThresholds = {
-    "10min": config.features.price_surge.negativeThreshold10Min,
-    "30min": config.features.price_surge.negativeThreshold30Min,
+    "5min": config.features.price_surge.negativeThreshold5Min,
     "1hour": config.features.price_surge.negativeThreshold1Hour,
+    "6hour": config.features.price_surge.negativeThreshold6Hour,
   };
 
-  private readonly volumeThresholdMultiplier = 2.0; // Default volume multiplier
+  private readonly volumeThresholdMultiplier = 2.0;
 
   /**
-   * Detect price surges in the given price data
-   * @param priceData Array of current price data
-   * @returns Array of detected surges
+   * Detect price surges using real timeframe data only.
+   * Uses 5min data from GeckoTerminal when available, 1h from CoinGecko,
+   * and 6h from GeckoTerminal when available. No fake proxies.
    */
   public detectSurges(priceData: PriceData[]): SurgeDetection[] {
     const surges: SurgeDetection[] = [];
 
     for (const token of priceData) {
-      // Check 1-hour surge (using 24h data as proxy for longer timeframes)
+      // Skip wrapped tokens — they mirror the underlying asset
+      if (isLikelyWrappedToken(token.symbol, token.name)) {
+        continue;
+      }
+
+      // For LSTs, apply 2x threshold (small deviations from underlying are normal)
+      const isLst = isLikelyLST(token.symbol, token.name);
+      const thresholdMultiplier = isLst ? 2 : 1;
+
+      // Check timeframes from longest to shortest — first match wins (no double-counting)
+      // 1. Check 6-hour surge (real data from GeckoTerminal, if available)
+      if (token.price_change_6h !== undefined) {
+        const sixHourSurge = this.checkTimeframeSurge(
+          token,
+          "6hour",
+          token.price_change_6h,
+          thresholdMultiplier
+        );
+        if (sixHourSurge) {
+          surges.push(sixHourSurge);
+          logSurgeDetected(token.symbol, token.price_change_6h, "6hour");
+          continue;
+        }
+      }
+
+      // 2. Check 1-hour surge (real data from CoinGecko/GeckoTerminal)
       const hourSurge = this.checkTimeframeSurge(
         token,
         "1hour",
-        token.price_change_1h
+        token.price_change_1h,
+        thresholdMultiplier
       );
       if (hourSurge) {
         surges.push(hourSurge);
         logSurgeDetected(token.symbol, token.price_change_1h, "1hour");
-        continue; // Don't double-count the same token
-      }
-
-      // For shorter timeframes, we'll use 1h data as a proxy
-      // In a real implementation, you'd want historical minute-by-minute data
-      const thirtyMinSurge = this.checkTimeframeSurge(
-        token,
-        "30min",
-        token.price_change_1h * 0.5
-      );
-      if (thirtyMinSurge) {
-        surges.push(thirtyMinSurge);
-        logSurgeDetected(token.symbol, token.price_change_1h * 0.5, "30min");
         continue;
       }
 
-      const tenMinSurge = this.checkTimeframeSurge(
-        token,
-        "10min",
-        token.price_change_1h * 0.2
-      );
-      if (tenMinSurge) {
-        surges.push(tenMinSurge);
-        logSurgeDetected(token.symbol, token.price_change_1h * 0.2, "10min");
+      // 3. Check 5-min surge (real data from GeckoTerminal, if available)
+      if (token.price_change_5m !== undefined) {
+        const fiveMinSurge = this.checkTimeframeSurge(
+          token,
+          "5min",
+          token.price_change_5m,
+          thresholdMultiplier
+        );
+        if (fiveMinSurge) {
+          surges.push(fiveMinSurge);
+          logSurgeDetected(token.symbol, token.price_change_5m, "5min");
+        }
       }
     }
 
@@ -69,50 +95,36 @@ export class SurgeDetector {
   }
 
   /**
-   * Check if a token has surged within a specific timeframe (positive or negative)
-   * @param token Price data for the token
-   * @param timeframe Timeframe to check
-   * @param priceChange Price change percentage for the timeframe
-   * @returns SurgeDetection object if surge detected, null otherwise
+   * Check if a token has surged within a specific timeframe
    */
   private checkTimeframeSurge(
     token: PriceData,
-    timeframe: "10min" | "30min" | "1hour",
-    priceChange: number
+    timeframe: "5min" | "1hour" | "6hour",
+    priceChange: number,
+    thresholdMultiplier: number = 1
   ): SurgeDetection | null {
-    // Minimum threshold of 10% for all markets (both positive and negative)
-    const MINIMUM_SURGE_THRESHOLD = 10;
-    
-    let direction: "up" | "down" | null = null;
-    let threshold = MINIMUM_SURGE_THRESHOLD;
+    const MINIMUM_SURGE_THRESHOLD = 10 * thresholdMultiplier;
 
-    // Check for positive surge (price increase > 10%)
+    let direction: "up" | "down" | null = null;
+    const threshold = MINIMUM_SURGE_THRESHOLD;
+
     if (priceChange >= MINIMUM_SURGE_THRESHOLD) {
       direction = "up";
-      threshold = MINIMUM_SURGE_THRESHOLD;
-    }
-    // Check for negative surge (price decrease/crash < -10%)
-    else if (priceChange <= -MINIMUM_SURGE_THRESHOLD) {
+    } else if (priceChange <= -MINIMUM_SURGE_THRESHOLD) {
       direction = "down";
-      threshold = MINIMUM_SURGE_THRESHOLD;
     }
 
-    // No significant surge detected
     if (!direction) {
       return null;
     }
 
-    // Check if volume is significant (optional but recommended)
     const hasSignificantVolume = this.hasSignificantVolume(token);
-
-    // Determine significance level
     const significance = this.calculateSignificance(
-      Math.abs(priceChange), // Use absolute value for significance calculation
+      Math.abs(priceChange),
       threshold,
       hasSignificantVolume
     );
 
-    // Only return surges that meet minimum criteria
     if (significance === "low" && !hasSignificantVolume) {
       return null;
     }
@@ -129,11 +141,98 @@ export class SurgeDetector {
   }
 
   /**
+   * Filter surges by token age — skip tokens younger than MIN_TOKEN_AGE_HOURS
+   */
+  public filterByTokenAge(surges: SurgeDetection[]): SurgeDetection[] {
+    const now = Date.now();
+    const filtered = surges.filter((surge) => {
+      const createdAt = surge.token.pool_created_at;
+      if (!createdAt) return true; // No age data = CoinGecko token (established), keep it
+
+      const ageHours =
+        (now - new Date(createdAt).getTime()) / (1000 * 60 * 60);
+
+      if (ageHours < MIN_TOKEN_AGE_HOURS) {
+        logger.info(
+          `⏳ Skipping ${surge.token.symbol} — token is only ${ageHours.toFixed(1)}h old (min: ${MIN_TOKEN_AGE_HOURS}h)`
+        );
+        return false;
+      }
+
+      return true;
+    });
+
+    if (filtered.length !== surges.length) {
+      logger.info(
+        `Filtered ${surges.length - filtered.length} surges due to token age < ${MIN_TOKEN_AGE_HOURS}h`
+      );
+    }
+
+    return filtered;
+  }
+
+  /**
+   * Cluster correlated surges to prevent posting BTC+ETH+SOL for same market move.
+   * If 3+ large-cap tokens (>$1B) move in the same direction, keep only the leader.
+   * Smaller-cap tokens that outperform the leader by 2x are kept as independent signals.
+   */
+  public clusterCorrelatedSurges(
+    surges: SurgeDetection[]
+  ): SurgeDetection[] {
+    if (surges.length <= 2) return surges;
+
+    const LARGE_CAP_THRESHOLD = 1_000_000_000; // $1B
+    const MIN_CLUSTER_SIZE = 3;
+    const OUTPERFORMANCE_MULTIPLIER = 2;
+
+    // Group by direction
+    const upSurges = surges.filter((s) => s.direction === "up");
+    const downSurges = surges.filter((s) => s.direction === "down");
+
+    const decluster = (group: SurgeDetection[]): SurgeDetection[] => {
+      const largeCaps = group.filter(
+        (s) => s.token.market_cap >= LARGE_CAP_THRESHOLD
+      );
+      const smallCaps = group.filter(
+        (s) => s.token.market_cap < LARGE_CAP_THRESHOLD
+      );
+
+      // Not enough large-caps moving together = no market-wide move
+      if (largeCaps.length < MIN_CLUSTER_SIZE) {
+        return group;
+      }
+
+      // Market-wide move detected — keep only the leader (highest market cap)
+      const leader = largeCaps.reduce((a, b) =>
+        a.token.market_cap > b.token.market_cap ? a : b
+      );
+
+      const leaderMagnitude = Math.abs(leader.surgePercentage);
+
+      logger.info(
+        `🔗 Market-wide move detected: ${largeCaps.length} large-caps moving ${leader.direction}. ` +
+          `Leader: ${leader.token.symbol} (${leader.surgePercentage.toFixed(1)}%). ` +
+          `Suppressing: ${largeCaps
+            .filter((s) => s !== leader)
+            .map((s) => s.token.symbol)
+            .join(", ")}`
+      );
+
+      // Keep small-caps that outperform the leader by 2x
+      const outperformers = smallCaps.filter(
+        (s) =>
+          Math.abs(s.surgePercentage) >=
+          leaderMagnitude * OUTPERFORMANCE_MULTIPLIER
+      );
+
+      return [leader, ...outperformers];
+    };
+
+    return [...decluster(upSurges), ...decluster(downSurges)];
+  }
+
+  /**
    * Calculate the significance level of a surge
-   * @param priceChange Actual price change percentage
-   * @param threshold Minimum threshold for this timeframe
-   * @param hasSignificantVolume Whether volume is significant
-   * @returns Significance level
    */
   private calculateSignificance(
     priceChange: number,
@@ -153,27 +252,17 @@ export class SurgeDetector {
 
   /**
    * Check if the token has significant trading volume
-   * @param token Price data for the token
-   * @returns True if volume is considered significant
    */
   private hasSignificantVolume(token: PriceData): boolean {
-    // Consider volume significant if it's above a certain threshold relative to market cap
     const volumeToMarketCapRatio = token.volume_24h / token.market_cap;
-
-    // Also check if volume is above a minimum absolute threshold
     const minimumVolume = 1000000; // $1M minimum volume
-
     return token.volume_24h > minimumVolume && volumeToMarketCapRatio > 0.1;
   }
 
   /**
-   * Calculate volume increase (simplified - in real implementation you'd compare with historical data)
-   * @param token Price data for the token
-   * @returns Estimated volume increase multiplier
+   * Calculate volume increase estimate
    */
   private calculateVolumeIncrease(token: PriceData): number {
-    // Simplified calculation - in reality you'd compare with historical average
-    // For now, we'll estimate based on market cap ratio
     const volumeToMarketCapRatio = token.volume_24h / token.market_cap;
 
     if (volumeToMarketCapRatio > 0.3) return 3;
@@ -183,10 +272,7 @@ export class SurgeDetector {
   }
 
   /**
-   * Filter surges by minimum market cap to avoid extremely low-liquidity tokens
-   * @param surges Array of detected surges
-   * @param minMarketCap Minimum market cap in USD (default: $500K for gem hunting)
-   * @returns Filtered surges
+   * Filter surges by minimum market cap
    */
   public filterByMarketCap(
     surges: SurgeDetection[],
@@ -209,20 +295,16 @@ export class SurgeDetector {
 
   /**
    * Sort surges by priority (significance and percentage)
-   * @param surges Array of detected surges
-   * @returns Sorted surges (highest priority first)
    */
   public prioritizeSurges(surges: SurgeDetection[]): SurgeDetection[] {
     return surges.sort((a, b) => {
-      // First sort by significance
       const significanceOrder = { high: 3, medium: 2, low: 1 };
       const sigDiff =
         significanceOrder[b.significance] - significanceOrder[a.significance];
 
       if (sigDiff !== 0) return sigDiff;
 
-      // Then by surge percentage
-      return b.surgePercentage - a.surgePercentage;
+      return Math.abs(b.surgePercentage) - Math.abs(a.surgePercentage);
     });
   }
 }

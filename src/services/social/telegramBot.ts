@@ -20,6 +20,8 @@ import {
   isLikelyMemecoin,
   isLikelyStablecoin,
   getSurgeTypeDetailed,
+  getTokenAgeDays,
+  generateDynamicHashtags,
 } from "../../utils/tokenUtils";
 import * as fs from "fs";
 import { WeeklyHotProjectsResult } from "../reporting/weeklyHotProjectsService";
@@ -373,6 +375,15 @@ export class TelegramBotService {
       }
     }
 
+    // Add token age warning for new tokens
+    const tokenAgeDays = getTokenAgeDays(token.pool_created_at);
+    if (tokenAgeDays !== null && tokenAgeDays < 7) {
+      const ageLabel = tokenAgeDays < 1
+        ? `${Math.round(tokenAgeDays * 24)}h`
+        : `${Math.round(tokenAgeDays)}d`;
+      message += `🆕 <b>New token (${ageLabel} old) — higher risk</b>\n`;
+    }
+
     // Add funding rate information if available
     if (fundingRateInfo) {
       message += fundingRateInfo;
@@ -463,6 +474,18 @@ export class TelegramBotService {
 
     // Add disclaimer
     message += `\n⚠️ NFA • DYOR`;
+
+    // Add dynamic hashtags
+    const hashtags = generateDynamicHashtags(
+      token,
+      surge.direction,
+      surgePercentage,
+      significance,
+      isStablecoin,
+      isMemecoin,
+      enhancedInfo?.network || token.network
+    );
+    message += `\n\n${hashtags.join(" ")}`;
 
     return message;
   }
