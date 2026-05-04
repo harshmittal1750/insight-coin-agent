@@ -1,9 +1,50 @@
-import { Router, Request, Response } from "express";
+import { Router, Request, Response, NextFunction } from "express";
 import { postDatabase, databaseService } from "../services/database";
 import { logger } from "../utils/logger";
 import { botOrchestrator } from "../bot/orchestrator";
+import {
+  twitterBot,
+  polishRareEvent,
+  getRecentPostsForAsset,
+  RareEventPayload,
+} from "../services/social";
 
 const router = Router();
+
+/**
+ * Require a bearer token matching PUBLISHER_TOKEN env var.
+ * Lets the rare-event-scanner service POST tweets without exposing the endpoint.
+ */
+function requirePublisherToken(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): void {
+  const expected = process.env.PUBLISHER_TOKEN;
+  if (!expected) {
+    res.status(503).json({ success: false, error: "PUBLISHER_TOKEN not configured" });
+    return;
+  }
+  const header = req.header("authorization") || "";
+  const provided = header.replace(/^Bearer\s+/i, "").trim();
+  if (provided !== expected) {
+    res.status(401).json({ success: false, error: "Unauthorized" });
+    return;
+  }
+  next();
+}
+
+function isRareEventPayload(body: unknown): body is RareEventPayload {
+  if (!body || typeof body !== "object") return false;
+  const b = body as Record<string, unknown>;
+  return (
+    typeof b.event_type === "string" &&
+    typeof b.asset === "string" &&
+    typeof b.headline === "string" &&
+    typeof b.rarity_percentile === "number" &&
+    typeof b.timeframe === "string"
+  );
+}
 
 /**
  * Health check endpoint
@@ -170,5 +211,73 @@ router.get("/token/:symbol/history", async (req: Request, res: Response) => {
     });
   }
 });
+
+/**
+ * POST /api/rare-event
+ * Receives rare events from the rare-event-scanner service and posts them to Twitter.
+ * Requires bearer token matching PUBLISHER_TOKEN env var.
+ */
+router.post(
+  "/rare-event",
+  requirePublisherToken,
+  async (req: Request, res: Response) => {
+    try {
+      if (!isRareEventPayload(req.body)) {
+        return res.status(400).json({
+          success: false,
+          error: "Invalid payload shape",
+        });
+      }
+      const event = req.body;
+      logger.info(
+        `[rare-event] received ${event.event_type}/${event.asset} ` +
+          `rarity=${event.rarity_percentile.toFixed(2)}%`
+      );
+
+      // Pull narrative context: any posts we've already made about this asset
+      // in the last 24h. The polisher uses these so a follow-up event reads as
+      // a continuation ("recovering from the depeg we flagged 1h ago") rather
+      // than an isolated "GREAT SURGE" message.
+      const recentPosts = await getRecentPostsForAsset(event.asset, {
+        lookbackHours: 24,
+        limit: 5,
+      });
+
+      const polishedHeadline = await polishRareEvent(event, recentPosts);
+      const wasPolished = polishedHeadline !== event.headline;
+      const finalEvent: RareEventPayload = {
+        ...event,
+        headline: polishedHeadline,
+      };
+
+      if (process.env.RARE_EVENT_DRY_RUN === "true") {
+        logger.info(
+          `[rare-event] DRY RUN: polished=${wasPolished} | ${polishedHeadline}`
+        );
+        return res.json({
+          success: true,
+          data: {
+            dryRun: true,
+            polished: wasPolished,
+            originalHeadline: event.headline,
+            finalHeadline: polishedHeadline,
+          },
+        });
+      }
+
+      const tweetId = await twitterBot.postRareEventTweet(finalEvent);
+      return res.json({
+        success: true,
+        data: { tweetId, polished: wasPolished },
+      });
+    } catch (error) {
+      logger.error("[rare-event] post failed:", error);
+      return res.status(500).json({
+        success: false,
+        error: error instanceof Error ? error.message : "Failed to post rare event",
+      });
+    }
+  }
+);
 
 export default router;
