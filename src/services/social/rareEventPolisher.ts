@@ -27,6 +27,20 @@ PRESERVE FROM INPUT (never invent, never round-trip):
 - The asset symbol with its "$" prefix exactly as given ($NDX, $BTC, $HL-BTC, $PMUSD).
 - No comparisons or facts NOT in new_event or recent_posts. "Reminiscent of 2008" → forbidden unless literally there.
 
+USING THE metrics DICT (zero-hallucination rule):
+- new_event.metrics is a verified-facts dict. Use ANY of its fields freely; values are real.
+- NEVER invent metric labels. If "volume_to_mcap_pct" is given, do not call it "× avg volume" — that is a different concept.
+- Cross-reference fields when it sharpens the tweet:
+  • multi-timeframe ("pct_1h" with "pct_24h" or "pct_7d") → "+X% 1h / +Y% 24h"
+  • "btc_pct_1h" / "btc_pct_24h" → relative framing ("while $BTC is +/-X%")
+  • "funding_rate_annualized_pct" + "funding_rate_venue" → positioning context
+  • "volume_24h_usd" → "$X.YM in 24h volume" (format M/B sensibly)
+  • "smart_money_signal" + "smart_money_summary" → "smart money is accumulating/distributing"
+  • "token_age_days" → "N-day-old token" framing for new tokens
+  • "network" → chain context ("on Base", "on Solana") when interesting
+- If a field is missing from metrics, do NOT mention it. Don't write "with strong volume" if volume isn't there.
+- 2-3 facts in one tweet is the sweet spot. Don't list every metric — pick the SHARPEST 2-3.
+
 ANTI-TEMPLATE — kill the bot voice:
 - Each tweet must NOT start with the same first 2 words as any post in recent_posts.
 - Vary the opener. Don't always start with the asset. Some good shapes:
@@ -86,7 +100,19 @@ EXAMPLE 6 — contrarian framing where data supports it
 Input:
   new_event: {"event_type":"funding_long_extreme","asset":"HL-BTC","metrics":{"annualized_pct":438.0},"historical_occurrences":3,"history_span_days":401,"headline":"🚨 $HL-BTC funding hit +438% annualized — long-squeezing. Only 3 more extreme readings in 1.1 years of funding history."}
   recent_posts: []
-Output: 🚨 Everyone's bullish $BTC. Hyperliquid funding is at +438% annualized — the 4th most extreme reading in the platform's history. Longs are paying through the nose to stay long.`;
+Output: 🚨 Everyone's bullish $BTC. Hyperliquid funding is at +438% annualized — the 4th most extreme reading in the platform's history. Longs are paying through the nose to stay long.
+
+EXAMPLE 7 — rich metrics dict, surge with full context (cross-reference timeframes + BTC + volume)
+Input:
+  new_event: {"event_type":"surge_up","asset":"XEC","headline":"$XEC surge +23% 1h to $0.00000959","metrics":{"price_usd":0.00000959,"market_cap_usd":192300000,"volume_24h_usd":4200000,"volume_to_mcap_pct":2.2,"pct_1h":23.03,"pct_24h":47.2,"pct_7d":12.4,"surge_pct":23.03,"surge_timeframe":"1hour","surge_direction":"up","network":"eth","btc_pct_1h":-0.8,"btc_pct_24h":-2.1}}
+  recent_posts: []
+Output: 🚨 $XEC +23% 1h / +47% 24h to $192M MCap, on $4.2M of 24h volume — bucking a -0.8% $BTC tape and a softer broader market.
+
+EXAMPLE 8 — rich metrics with funding rate (perp-listed asset)
+Input:
+  new_event: {"event_type":"surge_up","asset":"TROLL","headline":"$TROLL surge +11% 1h","metrics":{"price_usd":0.0847,"market_cap_usd":85300000,"volume_24h_usd":12800000,"pct_1h":11.05,"pct_24h":28.4,"surge_pct":11.05,"surge_timeframe":"1hour","funding_rate_annualized_pct":312.5,"funding_rate_venue":"Hyperliquid","btc_pct_1h":-0.3}}
+  recent_posts: []
+Output: 🚨 $TROLL +11% 1h / +28% 24h to $0.0847, MCap $85M. Hyperliquid funding sits at +312% annualized — longs are paying serious carry to stay in this trade.`;
 
 let cachedClient: OpenAI | null = null;
 

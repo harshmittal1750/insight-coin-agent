@@ -141,17 +141,18 @@ export class TwitterBot {
         }
       }
 
+      // Build a verified-facts dict the polisher can pick from. Pulls
+      // multi-timeframe %, volume turnover, BTC context, network, token age,
+      // smart-money signal (when present), and funding rate (when listed).
+      // Only emits fields it can confirm — never fabricates.
+      const { enrichSurgeFacts } = await import("./surgeFactsEnricher");
+      const richMetrics = await enrichSurgeFacts(surge);
+
       const tweetId = await this.sendPolishedTweet({
         asset: symbol,
         eventType: surge.direction === "down" ? "surge_down" : "surge_up",
         rawText: tweetData.content,
-        metrics: {
-          surge_pct: surge.surgePercentage,
-          direction: surge.direction,
-          timeframe: surge.timeframe,
-          price: surge.token.current_price,
-          market_cap: surge.token.market_cap,
-        },
+        metrics: richMetrics,
         mediaIds,
       });
       return tweetId;
