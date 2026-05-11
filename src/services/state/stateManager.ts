@@ -143,6 +143,99 @@ export class StateManager {
   }
 
   /**
+   * Per-asset cadence gate: enforces a cooldown window and a daily cap on
+   * posts per asset, with two escalation overrides. Stricter than the
+   * `isDuplicateSurge` heuristic — designed to stop the bot from posting
+   * about the same parabolic-running token 5× in 5 hours.
+   *
+   * Rules:
+   *   1. DAILY CAP — if we've already posted PER_ASSET_DAILY_CAP times about
+   *      this asset in the last 24h, block. No overrides.
+   *   2. COOLDOWN — within PER_ASSET_COOLDOWN_HOURS of the last post about
+   *      this asset, block UNLESS one of:
+   *        a. ESCALATION: new magnitude ≥ ESCALATION_MULTIPLIER × prior
+   *           (default 2.0×). A token going +10% then +30% is a real new
+   *           story; +10% then +12% is not.
+   *        b. DIRECTION FLIP: prior post was opposite direction. A pump
+   *           that turns into a dump (or vice versa) IS the new story.
+   *           Still requires |new| ≥ 0.5 × |prior| to filter out tiny noise.
+   *   3. Outside the cooldown window → allowed.
+   *
+   * Env tunables:
+   *   PER_ASSET_COOLDOWN_HOURS (default 6)
+   *   PER_ASSET_DAILY_CAP      (default 2)
+   *   ESCALATION_MULTIPLIER    (default 2.0)
+   */
+  public canPostAboutAsset(
+    tokenSymbol: string,
+    surgePercentage: number,
+    direction: "up" | "down"
+  ): { allowed: boolean; reason?: string } {
+    const cooldownHours = parseFloat(
+      process.env.PER_ASSET_COOLDOWN_HOURS || "6"
+    );
+    const dailyCap = parseInt(process.env.PER_ASSET_DAILY_CAP || "2", 10);
+    const escalationMultiplier = parseFloat(
+      process.env.ESCALATION_MULTIPLIER || "2.0"
+    );
+
+    const now = new Date();
+    const priorPosts = this.state.processedSurges
+      .filter((s) => s.tokenSymbol === tokenSymbol && s.surgePercentage !== undefined)
+      .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
+
+    if (priorPosts.length === 0) {
+      return { allowed: true };
+    }
+
+    // Rule 1: daily cap (no overrides)
+    const oneDayAgo = subHours(now, 24);
+    const last24h = priorPosts.filter((p) => isAfter(p.timestamp, oneDayAgo));
+    if (Number.isFinite(dailyCap) && dailyCap > 0 && last24h.length >= dailyCap) {
+      return {
+        allowed: false,
+        reason: `daily cap reached (${last24h.length}/${dailyCap} posts in 24h)`,
+      };
+    }
+
+    // Rule 2: cooldown with escalation / direction-flip overrides
+    const cooldownCutoff = subHours(now, cooldownHours);
+    const lastPost = priorPosts[0]!;
+    if (isAfter(lastPost.timestamp, cooldownCutoff)) {
+      const lastMag = Math.abs(lastPost.surgePercentage!);
+      const newMag = Math.abs(surgePercentage);
+      const ratio = lastMag > 0 ? newMag / lastMag : Number.POSITIVE_INFINITY;
+      const lastDirection: "up" | "down" = lastPost.surgePercentage! >= 0 ? "up" : "down";
+      const minutesAgo = Math.round(
+        (now.getTime() - lastPost.timestamp.getTime()) / 60_000
+      );
+
+      // 2b: direction flip — allow if new magnitude is at least half the prior
+      if (lastDirection !== direction && ratio >= 0.5) {
+        return {
+          allowed: true,
+          reason: `direction flip (${lastDirection}→${direction}, ${minutesAgo}m ago)`,
+        };
+      }
+
+      // 2a: escalation — allow if new is dramatically bigger
+      if (ratio >= escalationMultiplier) {
+        return {
+          allowed: true,
+          reason: `escalation (${newMag.toFixed(1)}% is ${ratio.toFixed(1)}× the ${lastMag.toFixed(1)}% posted ${minutesAgo}m ago)`,
+        };
+      }
+
+      return {
+        allowed: false,
+        reason: `cooldown ${cooldownHours}h (last post ${minutesAgo}m ago at ${lastMag.toFixed(1)}%, new ${newMag.toFixed(1)}% is only ${ratio.toFixed(1)}× — needs ≥${escalationMultiplier}× to override)`,
+      };
+    }
+
+    return { allowed: true };
+  }
+
+  /**
    * Record a processed surge to prevent future duplicates
    * @param tokenSymbol Token symbol
    * @param surgePercentage Surge percentage

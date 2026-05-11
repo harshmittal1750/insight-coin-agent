@@ -478,6 +478,22 @@ export class BotOrchestrator {
         continue;
       }
 
+      // Per-asset cadence gate — enforces the cooldown + daily cap so the
+      // same token can't be posted 5× in 5 hours on a parabolic run. The
+      // existing isDuplicateSurge check is too lenient for escalating moves
+      // (>15% magnitude diff bypasses it); this check fills that gap.
+      const cadence = stateManager.canPostAboutAsset(
+        surge.token.symbol,
+        surge.surgePercentage,
+        surge.direction,
+      );
+      if (!cadence.allowed) {
+        logger.info(
+          `⏱️ Skipping ${surge.token.symbol}: ${cadence.reason}`,
+        );
+        continue;
+      }
+
       // Check if token was part of a recent market-wide move (correlated)
       if (stateManager.isPartOfRecentMarketMove(surge.token.symbol)) {
         logger.info(

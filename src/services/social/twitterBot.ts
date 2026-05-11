@@ -790,6 +790,12 @@ export class TwitterBot {
       const symbol = alert.token.symbol.toUpperCase();
       const sign = alert.priceChange24h >= 0 ? "+" : "";
 
+      // Stablecoin volume spikes require different framing — flat price is
+      // expected, the WHY of the volume is the real signal. Route to a
+      // dedicated event type so the polisher applies the stablecoin rules.
+      const isStable = isLikelyStablecoin(symbol, alert.token.name || "");
+      const eventType = isStable ? "stablecoin_volume_spike" : "volume_spike";
+
       // Raw factual headline — polisher rewrites in Bier voice + strips hashtags.
       const rawText =
         `$${symbol} volume spike: 24h $${this.formatVolume(alert.currentVolume)} ` +
@@ -815,16 +821,53 @@ export class TwitterBot {
       }
 
       logger.info(`Posting volume spike tweet for ${symbol}...`);
+
+      // Build base metrics (always reliable).
+      const metrics: Record<string, unknown> = {
+        volume_24h_usd: alert.currentVolume,
+        spike_multiplier: alert.spikeMultiplier,
+        price_usd: alert.token.current_price,
+        price_change_24h: alert.priceChange24h,
+        market_cap_usd: alert.token.market_cap,
+        is_stablecoin: isStable,
+      };
+
+      // Phase 2: enrich stablecoin volume spikes with supply-change context
+      // from DefiLlama (cached, rate-limited, fail-soft). Skipped for non-
+      // stablecoins and silently dropped if DefiLlama errors.
+      if (isStable) {
+        try {
+          const { enrichStablecoinFacts } = await import("./stablecoinFlowEnricher");
+          const flowFacts = await enrichStablecoinFacts(symbol);
+          Object.assign(metrics, flowFacts);
+
+          // Compute supply-change share of volume so the polisher can decide
+          // whether to lead with "mints explain the volume" vs "supply flat,
+          // volume is secondary market". Only set when both numbers are real.
+          if (
+            typeof flowFacts.supply_change_usd === "number" &&
+            Number.isFinite(alert.currentVolume) &&
+            alert.currentVolume > 0
+          ) {
+            const ratioPct =
+              (Math.abs(flowFacts.supply_change_usd) / alert.currentVolume) * 100;
+            if (Number.isFinite(ratioPct)) {
+              metrics.supply_change_as_pct_of_volume = +ratioPct.toFixed(1);
+            }
+          }
+        } catch (enrichErr) {
+          logger.warn(
+            `[volume-spike] stablecoin enrichment failed for ${symbol}: ` +
+              (enrichErr instanceof Error ? enrichErr.message : String(enrichErr))
+          );
+        }
+      }
+
       const tweetId = await this.sendPolishedTweet({
         asset: symbol,
-        eventType: "volume_spike",
+        eventType,
         rawText,
-        metrics: {
-          volume_24h: alert.currentVolume,
-          spike_multiplier: alert.spikeMultiplier,
-          price: alert.token.current_price,
-          price_change_24h: alert.priceChange24h,
-        },
+        metrics,
         mediaIds,
       });
       logger.info(`Volume spike tweet posted: ${tweetId}`);

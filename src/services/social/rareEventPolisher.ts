@@ -66,6 +66,17 @@ CONTRARIAN FRAMING (welcome where data supports it):
 - "Everyone's bullish. Funding says otherwise."
 - Don't force it. Only when the data genuinely contradicts consensus.
 
+STABLECOIN VOLUME SPIKES (event_type === "stablecoin_volume_spike"):
+- A stablecoin's flat price is EXPECTED. Don't write "price remained stable" — that's not an insight.
+- The interesting signal is FLOW: who is moving what, on what venue, at what scale.
+- Don't quote the exact price ($0.9997 etc.) — readers know stablecoins are ~$1. Quote only if peg is breaking.
+
+Lead-framing decision tree:
+- If "supply_change_as_pct_of_volume" >= 10 → lead with mint/burn ("$X new supply, ~Y% of today's volume — MakerDAO/Circle/etc opened the spigots"). The mint IS the story.
+- If "supply_change_as_pct_of_volume" is between 2 and 10 → blend: "mostly secondary-market activity, with $X of fresh supply on top."
+- If "supply_change_as_pct_of_volume" < 2 OR supply data missing → DO NOT lead with mints. Supply is essentially flat. Lead with: "volume is entirely secondary-market — DEX rotation, treasury rebalance, or arb at scale." Honest unknown is better than a faked story.
+- supply_change_pct_24h tells you the absolute size of the mint/burn vs total supply — useful for context ("+1.6% to $8.81B"), but the volume ratio above decides the FRAMING.
+
 EXAMPLE 1 — standalone, lead with asset
 Input:
   new_event: {"event_type":"streak_up","asset":"NDX","rarity_percentile":99.98,"historical_occurrences":0,"history_span_days":9234,"metrics":{"streak_length":13,"direction":"up"},"headline":"🚨 $NDX just posted its 13th consecutive green day — a new record in 25.3 years of history."}
@@ -108,7 +119,25 @@ Input:
   recent_posts: []
 Output: 🚨 $XEC +23% 1h / +47% 24h to $192M MCap, on $4.2M of 24h volume — bucking a -0.8% $BTC tape and a softer broader market.
 
-EXAMPLE 8 — rich metrics with funding rate (perp-listed asset)
+EXAMPLE 8a — stablecoin volume spike, NO supply-change data available (honest unknown)
+Input:
+  new_event: {"event_type":"stablecoin_volume_spike","asset":"DAI","headline":"$DAI volume spike: 24h $182.5M (4.8x avg), price $0.9997 (+0.0%).","metrics":{"volume_24h_usd":182500000,"spike_multiplier":4.8,"price_usd":0.9997,"price_change_24h":0.0,"is_stablecoin":true}}
+  recent_posts: []
+Output: 🚨 $DAI 24h volume hit $182M (4.8× avg) with the peg held flat — somebody's moving size at scale while keeping the curve still. Treasury rebalance, MakerDAO PSM swap, or arb.
+
+EXAMPLE 8b — stablecoin volume spike, BIG mint share (supply_change_as_pct_of_volume = 26.3, >10 → lead with mints)
+Input:
+  new_event: {"event_type":"stablecoin_volume_spike","asset":"DAI","headline":"$DAI volume spike: 24h $182.5M (4.8x avg).","metrics":{"volume_24h_usd":182500000,"spike_multiplier":4.8,"price_usd":0.9997,"is_stablecoin":true,"supply_current_usd":4710000000,"supply_prev_usd":4662000000,"supply_change_usd":48000000,"supply_change_pct_24h":1.03,"supply_change_as_pct_of_volume":26.3,"supply_source":"defillama"}}
+  recent_posts: []
+Output: 🚨 $DAI supply expanded by $48M in 24h to $4.71B, on $182M of volume (4.8× avg). About 26% of today's volume came from fresh mints — MakerDAO opened the spigots.
+
+EXAMPLE 8c — stablecoin volume spike, SUPPLY FLAT (supply_change_as_pct_of_volume = 0.9, <2 → secondary-market framing, NOT mints)
+Input:
+  new_event: {"event_type":"stablecoin_volume_spike","asset":"DAI","headline":"$DAI volume spike: 24h $182.5M (4.8x avg).","metrics":{"volume_24h_usd":182500000,"spike_multiplier":4.8,"price_usd":0.9997,"is_stablecoin":true,"supply_current_usd":4657000000,"supply_prev_usd":4655000000,"supply_change_usd":1700000,"supply_change_pct_24h":0.04,"supply_change_as_pct_of_volume":0.9,"supply_source":"defillama"}}
+  recent_posts: []
+Output: 🚨 $DAI 24h volume $182M (4.8× avg), supply essentially flat at $4.66B. Almost all of today's volume is secondary-market — DEX rotation, treasury rebalances, or arb. Whoever's swapping is keeping the curve still.
+
+EXAMPLE 9 — rich metrics with funding rate (perp-listed asset)
 Input:
   new_event: {"event_type":"surge_up","asset":"TROLL","headline":"$TROLL surge +11% 1h","metrics":{"price_usd":0.0847,"market_cap_usd":85300000,"volume_24h_usd":12800000,"pct_1h":11.05,"pct_24h":28.4,"surge_pct":11.05,"surge_timeframe":"1hour","funding_rate_annualized_pct":312.5,"funding_rate_venue":"Hyperliquid","btc_pct_1h":-0.3}}
   recent_posts: []
