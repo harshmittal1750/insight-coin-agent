@@ -29,9 +29,182 @@ import {
 import { fundingRateService } from "../market-data/fundingRateService";
 import { getStateDir } from "../../utils/paths";
 
+// ─── Twitter error helpers + circuit breaker ───────────────────────────────
+//
+// The twitter-api-v2 lib throws `ApiResponseError` objects shaped roughly:
+//   {
+//     code: <HTTP status>,
+//     message: "Request failed with code 402",
+//     data: { detail, title, errors[], status, type },
+//     headers: { 'x-rate-limit-remaining': ..., 'x-user-limit-24hour-remaining': ... },
+//     rateLimit: { ... parsed }
+//   }
+// Without this helper we only see `error.message` ("Request failed with code 402")
+// which doesn't tell us WHY (quota exhausted / endpoint forbidden / billing).
+
+interface TwitterErrorSummary {
+  httpCode: number | undefined;
+  message: string;
+  twitterCode: number | undefined; // Twitter's own numeric error code, when present
+  detail: string | undefined;       // Long-form reason ("Usage cap exceeded ...")
+  title: string | undefined;        // Short label ("Forbidden")
+  errors: unknown[] | undefined;    // Array of sub-error objects
+  quotaHeaders: Record<string, string>;
+}
+
+const QUOTA_HEADER_KEYS = [
+  "x-rate-limit-remaining",
+  "x-rate-limit-limit",
+  "x-rate-limit-reset",
+  "x-user-limit-24hour-remaining",
+  "x-user-limit-24hour-limit",
+  "x-user-limit-24hour-reset",
+  "x-app-limit-24hour-remaining",
+  "x-app-limit-24hour-limit",
+  "x-app-limit-24hour-reset",
+];
+
+function summarizeTwitterError(err: unknown): TwitterErrorSummary {
+  const out: TwitterErrorSummary = {
+    httpCode: undefined,
+    message: "",
+    twitterCode: undefined,
+    detail: undefined,
+    title: undefined,
+    errors: undefined,
+    quotaHeaders: {},
+  };
+  if (!err || typeof err !== "object") {
+    out.message = String(err);
+    return out;
+  }
+  const e = err as Record<string, any>;
+  if (typeof e.code === "number") out.httpCode = e.code;
+  out.message = String(e.message ?? "");
+
+  if (e.data && typeof e.data === "object") {
+    const d = e.data as Record<string, any>;
+    out.detail = typeof d.detail === "string" ? d.detail : undefined;
+    out.title = typeof d.title === "string" ? d.title : undefined;
+    out.errors = Array.isArray(d.errors) ? d.errors : undefined;
+    if (out.httpCode === undefined && typeof d.status === "number") {
+      out.httpCode = d.status;
+    }
+    if (Array.isArray(d.errors) && d.errors.length > 0) {
+      const firstCode = (d.errors[0] as Record<string, any>)?.code;
+      if (typeof firstCode === "number") out.twitterCode = firstCode;
+    }
+  }
+  if (e.headers && typeof e.headers === "object") {
+    const h = e.headers as Record<string, unknown>;
+    for (const k of QUOTA_HEADER_KEYS) {
+      const v = h[k];
+      if (v !== undefined && v !== null) out.quotaHeaders[k] = String(v);
+    }
+  }
+  return out;
+}
+
+function formatTwitterError(context: string, s: TwitterErrorSummary): string {
+  const detail = s.detail || s.title || s.message || "(no body)";
+  const quota = Object.keys(s.quotaHeaders).length
+    ? ` | quota=${JSON.stringify(s.quotaHeaders)}`
+    : "";
+  const tcode = s.twitterCode !== undefined ? ` twitterCode=${s.twitterCode}` : "";
+  return `[twitter] ${context}: HTTP ${s.httpCode ?? "?"}${tcode} — ${detail}${quota}`;
+}
+
+/**
+ * Circuit breaker shared across all TwitterBot instances. Opens on auth-class
+ * failures (401/402/403) so we stop burning polisher calls + media uploads
+ * against an endpoint we know is dead. Auto-closes after the cooldown.
+ *
+ * Configurable via env: TWITTER_CIRCUIT_HOURS (default 4).
+ */
+class TwitterCircuitBreaker {
+  private static openUntilMs: number | null = null;
+  private static reason: string | null = null;
+
+  static cooldownHours(): number {
+    const v = parseFloat(process.env.TWITTER_CIRCUIT_HOURS || "4");
+    return Number.isFinite(v) && v > 0 ? v : 4;
+  }
+
+  static isOpen(): boolean {
+    if (this.openUntilMs === null) return false;
+    if (Date.now() >= this.openUntilMs) {
+      logger.info(`[twitter] 🟢 circuit AUTO-CLOSED (cooldown elapsed)`);
+      this.openUntilMs = null;
+      this.reason = null;
+      return false;
+    }
+    return true;
+  }
+
+  static open(reason: string, hours: number = TwitterCircuitBreaker.cooldownHours()): void {
+    this.openUntilMs = Date.now() + hours * 3600 * 1000;
+    this.reason = reason;
+    logger.error(
+      `[twitter] 🔴 circuit OPEN for ${hours}h (until ${new Date(this.openUntilMs).toISOString()}) — ${reason}`
+    );
+  }
+
+  static status(): { open: boolean; reason: string | null; untilIso: string | null } {
+    return {
+      open: this.openUntilMs !== null && Date.now() < this.openUntilMs,
+      reason: this.reason,
+      untilIso: this.openUntilMs ? new Date(this.openUntilMs).toISOString() : null,
+    };
+  }
+
+  static reset(): void {
+    if (this.openUntilMs !== null) {
+      logger.info(`[twitter] 🟢 circuit MANUALLY RESET`);
+    }
+    this.openUntilMs = null;
+    this.reason = null;
+  }
+}
+
+export const twitterCircuitBreaker = TwitterCircuitBreaker;
+
+/** Returns true if the HTTP code is one that should open the circuit. */
+function isCircuitOpeningCode(code: number | undefined): boolean {
+  return code === 401 || code === 402 || code === 403;
+}
+
 export class TwitterBot {
   private readonly twitterClient: TwitterApi;
   private readonly maxTweetLength: number = 280;
+
+  /**
+   * Throws if the circuit is open — fail fast before spending money on the
+   * polisher / media uploads against an endpoint we know is rejecting writes.
+   */
+  private circuitGate(context: string): void {
+    if (TwitterCircuitBreaker.isOpen()) {
+      const s = TwitterCircuitBreaker.status();
+      throw new TwitterAPIError(
+        `Twitter circuit OPEN for ${context}. Skipping. ` +
+          `Reason: ${s.reason}. Auto-resumes at ${s.untilIso}.`
+      );
+    }
+  }
+
+  /**
+   * Single error-handling path: extracts the rich Twitter error context,
+   * opens the circuit on 401/402/403, logs the structured summary, and
+   * lets the caller re-throw if it wants.
+   */
+  private logAndMaybeOpenCircuit(context: string, error: unknown): TwitterErrorSummary {
+    const s = summarizeTwitterError(error);
+    logger.error(formatTwitterError(context, s));
+    if (isCircuitOpeningCode(s.httpCode)) {
+      const detail = s.detail || s.title || s.message || "no detail";
+      TwitterCircuitBreaker.open(`HTTP ${s.httpCode} on ${context}: ${detail}`);
+    }
+    return s;
+  }
 
   /**
    * Build a synthetic RareEventPayload for the polisher from existing
@@ -50,6 +223,9 @@ export class TwitterBot {
     metrics?: Record<string, unknown> | undefined;
     mediaIds?: string[] | undefined;
   }): Promise<string> {
+    // Fail fast — don't spend OpenAI tokens polishing a tweet we can't post.
+    this.circuitGate(`${opts.eventType}/${opts.asset}`);
+
     const { polishRareEvent } = await import("./rareEventPolisher");
     const { getRecentPostsForAsset } = await import("./narrativeContext");
 
@@ -79,11 +255,34 @@ export class TwitterBot {
       tweetOptions.media = { media_ids: opts.mediaIds };
     }
 
-    const result = await this.twitterClient.v2.tweet(tweetOptions as any);
+    let result;
+    try {
+      result = await this.twitterClient.v2.tweet(tweetOptions as any);
+    } catch (error) {
+      this.logAndMaybeOpenCircuit(`sendPolishedTweet ${opts.eventType}/${opts.asset}`, error);
+      throw error;
+    }
     if (!result.data?.id) {
       throw new TwitterAPIError("No tweet ID returned from Twitter API");
     }
     logTweetPosted(opts.asset, result.data.id, polishedText);
+
+    // Record for performance tracking — fire-and-forget. Used by the daily
+    // feedback loop (top performers → polisher few-shots) and the self-reply
+    // engagement escalation.
+    void import("./tweetPerformance")
+      .then(({ recordTweetForPerformance }) =>
+        recordTweetForPerformance({
+          twitterId: result!.data.id,
+          asset: opts.asset.toUpperCase(),
+          eventType: opts.eventType,
+          polishedText,
+          rawHeadline: opts.rawText,
+          hasMedia: !!(opts.mediaIds && opts.mediaIds.length),
+        })
+      )
+      .catch(() => undefined);
+
     return result.data.id;
   }
 
@@ -157,15 +356,15 @@ export class TwitterBot {
       });
       return tweetId;
     } catch (error) {
+      // sendPolishedTweet already logged + opened circuit if applicable.
+      // Don't double-log; just preserve the rethrow contract.
       if (error instanceof TwitterAPIError) {
         throw error;
       }
-
       if (error instanceof Error) {
-        logAPIError("Twitter", error);
+        this.logAndMaybeOpenCircuit("postSurgeTweet", error);
         throw new TwitterAPIError(`Failed to post tweet: ${error.message}`);
       }
-
       throw new TwitterAPIError(`Unexpected error posting tweet: ${error}`);
     }
   }
@@ -487,16 +686,40 @@ export class TwitterBot {
     headline: string;
     rarity_percentile: number;
   }): Promise<string> {
+    this.circuitGate(`rare-event ${event.event_type}/${event.asset}`);
     const text = event.headline.slice(0, this.maxTweetLength);
     logger.info(
       `Posting rare event tweet [${event.event_type}/${event.asset}] ` +
         `rarity=${event.rarity_percentile.toFixed(2)}%`
     );
-    const result = await this.twitterClient.v2.tweet({ text });
+    let result;
+    try {
+      result = await this.twitterClient.v2.tweet({ text });
+    } catch (error) {
+      this.logAndMaybeOpenCircuit(
+        `postRareEventTweet ${event.event_type}/${event.asset}`,
+        error
+      );
+      throw error;
+    }
     if (!result.data?.id) {
       throw new TwitterAPIError("No tweet ID returned for rare event");
     }
     logTweetPosted(event.asset, result.data.id, text);
+
+    void import("./tweetPerformance")
+      .then(({ recordTweetForPerformance }) =>
+        recordTweetForPerformance({
+          twitterId: result!.data.id,
+          asset: event.asset.toUpperCase(),
+          eventType: event.event_type,
+          polishedText: text,
+          rawHeadline: event.headline,
+          hasMedia: false,
+        })
+      )
+      .catch(() => undefined);
+
     return result.data.id;
   }
 
@@ -532,7 +755,7 @@ export class TwitterBot {
         throw error;
       }
       if (error instanceof Error) {
-        logAPIError("Twitter Airdrop", error);
+        this.logAndMaybeOpenCircuit("postAirdropTweet", error);
         throw new TwitterAPIError(
           `Failed to post airdrop tweet: ${error.message}`
         );
@@ -773,11 +996,12 @@ export class TwitterBot {
       logger.info(`Depeg tweet posted: ${tweetId}`);
       return tweetId;
     } catch (error: any) {
-      if (error.code === 429) {
+      if (error?.code === 429) {
         logger.warn("Twitter rate limit reached for depeg tweet");
         throw error;
       }
-      logger.error("Failed to post depeg tweet:", error.message || error);
+      // Structured log + circuit breaker on 401/402/403.
+      this.logAndMaybeOpenCircuit("postDepegTweet", error);
       throw error;
     }
   }
@@ -873,14 +1097,12 @@ export class TwitterBot {
       logger.info(`Volume spike tweet posted: ${tweetId}`);
       return tweetId;
     } catch (error: any) {
-      if (error.code === 429) {
+      if (error?.code === 429) {
         logger.warn("Twitter rate limit reached for volume spike tweet");
         throw error;
       }
-      logger.error(
-        "Failed to post volume spike tweet:",
-        error.message || error
-      );
+      // Structured log + circuit breaker on 401/402/403.
+      this.logAndMaybeOpenCircuit("postVolumeSpiketweet", error);
       throw error;
     }
   }

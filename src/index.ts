@@ -185,6 +185,80 @@ class CryptoSurgeBot {
       }
     );
 
+    // ─── Tweet-performance feedback loop ───────────────────────────────
+    // Daily metrics refresh — owned reads ($0.001 each, ~$3/month max).
+    // Top performers are rotated into the polisher's few-shot examples.
+    const performanceReadHour = parseInt(
+      process.env.PERFORMANCE_READ_CRON_HOUR || "3",
+      10
+    );
+    cron.schedule(
+      `0 ${performanceReadHour} * * *`,
+      async () => {
+        logger.info("[performance-reader] daily refresh triggered");
+        try {
+          const { dailyRefresh } = await import("./services/social");
+          await dailyRefresh({ lookbackHours: 14 * 24, maxIds: 100 });
+        } catch (error) {
+          logger.error("[performance-reader] daily refresh failed:", error);
+        }
+      },
+      { scheduled: true, timezone: "UTC" }
+    );
+
+    // ─── Self-reply escalation scan ────────────────────────────────────
+    // Every 10 min: check tweets posted 12 min – 2h ago. Tweets with
+    // abnormal early engagement get a follow-up data-point reply.
+    if (process.env.ESCALATION_ENABLED !== "false") {
+      cron.schedule(
+        "*/10 * * * *",
+        async () => {
+          try {
+            const { runEscalationScan } = await import("./services/social");
+            const stats = await runEscalationScan();
+            if (stats.escalated > 0 || stats.candidates > 0) {
+              logger.info(
+                `[self-reply] scan: candidates=${stats.candidates} ` +
+                  `refreshed=${stats.refreshed} escalated=${stats.escalated} ` +
+                  `dailyCapHit=${stats.skippedDailyCap}`
+              );
+            }
+          } catch (error) {
+            logger.error("[self-reply] scan failed:", error);
+          }
+        },
+        { scheduled: true, timezone: "UTC" }
+      );
+    }
+
+    // ─── Quote-tweet engine scan ───────────────────────────────────────
+    // Every 15 min: poll curated source accounts, attach our data to a
+    // high-traction tweet. Heavily gated (daily cap, per-account cooldown,
+    // min-gap, value+quality gates). DRY-RUN by default — flip QUOTE_DRY_RUN
+    // to "false" only after auditing dry-run output. OFF until
+    // QUOTE_ENGINE_ENABLED=true.
+    if (process.env.QUOTE_ENGINE_ENABLED === "true") {
+      cron.schedule(
+        "*/15 * * * *",
+        async () => {
+          try {
+            const { runQuoteScan } = await import("./services/social");
+            const stats = await runQuoteScan();
+            if (stats.posted > 0 || stats.eligible > 0) {
+              logger.info(
+                `[quote] scan: scanned=${stats.scanned} eligible=${stats.eligible} ` +
+                  `posted=${stats.posted} dryRun=${stats.dryRun} ` +
+                  `${stats.reason ? "reason=" + stats.reason : ""}`
+              );
+            }
+          } catch (error) {
+            logger.error("[quote] scan failed:", error);
+          }
+        },
+        { scheduled: true, timezone: "UTC" }
+      );
+    }
+
     logger.info("Bot started successfully in continuous mode");
   }
 
@@ -884,6 +958,78 @@ async function main(): Promise<void> {
       }
       process.exit(0);
       break;
+
+    case "circuit-status": {
+      const { twitterCircuitBreaker } = await import("./services/social");
+      const s = twitterCircuitBreaker.status();
+      logger.info(`Twitter circuit: ${s.open ? "🔴 OPEN" : "🟢 CLOSED"}`);
+      if (s.open) {
+        logger.info(`  reason: ${s.reason}`);
+        logger.info(`  auto-resumes: ${s.untilIso}`);
+      }
+      process.exit(0);
+      break;
+    }
+
+    case "circuit-reset": {
+      const { twitterCircuitBreaker } = await import("./services/social");
+      twitterCircuitBreaker.reset();
+      logger.info("✅ Twitter circuit reset");
+      process.exit(0);
+      break;
+    }
+
+    case "performance-refresh": {
+      logger.info("📊 Refreshing tweet performance metrics from X...");
+      try {
+        await botOrchestrator.initialize();
+        const { dailyRefresh } = await import("./services/social");
+        const stats = await dailyRefresh({ lookbackHours: 14 * 24, maxIds: 100 });
+        logger.info(
+          `✅ Performance refresh: read=${stats.read} updated=${stats.updated} failed=${stats.failed} est$=${stats.estCostUsd}`
+        );
+      } catch (error) {
+        logger.error("Performance refresh failed:", error);
+        process.exit(1);
+      }
+      process.exit(0);
+      break;
+    }
+
+    case "self-reply-scan": {
+      logger.info("🔁 Running self-reply escalation scan...");
+      try {
+        await botOrchestrator.initialize();
+        const { runEscalationScan } = await import("./services/social");
+        const stats = await runEscalationScan();
+        logger.info(
+          `✅ Scan: candidates=${stats.candidates} refreshed=${stats.refreshed} escalated=${stats.escalated} dailyCapHit=${stats.skippedDailyCap}`
+        );
+      } catch (error) {
+        logger.error("Self-reply scan failed:", error);
+        process.exit(1);
+      }
+      process.exit(0);
+      break;
+    }
+
+    case "quote-scan": {
+      logger.info("💬 Running quote-tweet scan (audit dry-run output here)...");
+      try {
+        await botOrchestrator.initialize();
+        const { runQuoteScan } = await import("./services/social");
+        const stats = await runQuoteScan();
+        logger.info(
+          `✅ Quote scan: scanned=${stats.scanned} eligible=${stats.eligible} ` +
+            `posted=${stats.posted} dryRun=${stats.dryRun} reason=${stats.reason ?? "none"}`
+        );
+      } catch (error) {
+        logger.error("Quote scan failed:", error);
+        process.exit(1);
+      }
+      process.exit(0);
+      break;
+    }
 
     case "help":
     case "--help":

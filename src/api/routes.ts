@@ -6,6 +6,7 @@ import {
   twitterBot,
   polishRareEvent,
   getRecentPostsForAsset,
+  twitterCircuitBreaker,
   RareEventPayload,
 } from "../services/social";
 
@@ -277,6 +278,33 @@ router.post(
         error: error instanceof Error ? error.message : "Failed to post rare event",
       });
     }
+  }
+);
+
+/**
+ * GET /api/twitter/circuit
+ * Returns the current state of the Twitter circuit breaker. Open = the bot
+ * is intentionally NOT posting because it hit 401/402/403 recently.
+ */
+router.get("/twitter/circuit", (req: Request, res: Response) => {
+  res.json({ success: true, data: twitterCircuitBreaker.status() });
+});
+
+/**
+ * POST /api/twitter/circuit/reset
+ * Manually close the circuit (after you've fixed the underlying issue in the
+ * X dev portal). Requires the same PUBLISHER_TOKEN as rare-event.
+ */
+router.post(
+  "/twitter/circuit/reset",
+  requirePublisherToken,
+  (req: Request, res: Response) => {
+    const before = twitterCircuitBreaker.status();
+    twitterCircuitBreaker.reset();
+    res.json({
+      success: true,
+      data: { before, after: twitterCircuitBreaker.status() },
+    });
   }
 );
 

@@ -252,6 +252,80 @@ function validate(
  *   the tweet can reflect narrative continuity (e.g. depeg → re-peg, streak
  *   extension). Pass [] when no relevant context exists.
  */
+// ─── Dynamic few-shots (top-performers feedback loop) ────────────────────
+// Pulls our own best-performing past tweets per event_type and appends them
+// as a SECOND system message. The static SYSTEM_PROMPT stays unchanged so
+// OpenAI's prompt-prefix cache stays warm. Refreshes hourly.
+
+interface CachedExamples {
+  eventType: string;
+  polishedText: string;
+  impressions: number;
+}
+
+let topPerformersCache: {
+  fetchedAt: number;
+  examples: Map<string, CachedExamples[]>;
+} | null = null;
+
+const TOP_PERFORMERS_CACHE_MS = 60 * 60 * 1000; // 1 hour
+const TOP_PERFORMERS_PER_EVENT_TYPE = 3;
+const TOP_PERFORMERS_MIN_IMPRESSIONS = 500;
+
+async function getDynamicFewShotBlock(eventType: string): Promise<string> {
+  const now = Date.now();
+  const stale =
+    !topPerformersCache || now - topPerformersCache.fetchedAt > TOP_PERFORMERS_CACHE_MS;
+
+  if (stale) {
+    try {
+      const { getTopPerformers } = await import("./tweetPerformance");
+      const top = await getTopPerformers({
+        limit: 100,
+        minImpressions: TOP_PERFORMERS_MIN_IMPRESSIONS,
+        minAgeHours: 12,
+        lookbackDays: 30,
+      });
+      const byType = new Map<string, CachedExamples[]>();
+      for (const r of top) {
+        const arr = byType.get(r.eventType) ?? [];
+        if (arr.length < TOP_PERFORMERS_PER_EVENT_TYPE) {
+          arr.push({
+            eventType: r.eventType,
+            polishedText: r.polishedText,
+            impressions: r.impressions ?? 0,
+          });
+          byType.set(r.eventType, arr);
+        }
+      }
+      topPerformersCache = { fetchedAt: now, examples: byType };
+    } catch (err) {
+      logger.warn(
+        `[polisher] top-performers refresh failed: ${err instanceof Error ? err.message : err}`
+      );
+      // Continue using stale cache if present, else empty.
+      if (!topPerformersCache) {
+        topPerformersCache = { fetchedAt: now, examples: new Map() };
+      }
+    }
+  }
+
+  const examples = topPerformersCache!.examples.get(eventType) ?? [];
+  if (examples.length === 0) return "";
+
+  const lines: string[] = [
+    "TOP PERFORMERS FROM YOUR OWN HISTORY (last 30 days, ranked by impressions).",
+    "These are tweets you've already posted that the algorithm rewarded. Match this voice and structural pattern when applicable — do NOT copy them verbatim or reuse their openers.",
+    "",
+  ];
+  for (let i = 0; i < examples.length; i++) {
+    lines.push(
+      `${i + 1}. [${examples[i]!.impressions.toLocaleString()} impressions] ${examples[i]!.polishedText}`
+    );
+  }
+  return lines.join("\n");
+}
+
 export async function polishRareEvent(
   event: RareEventPayload,
   recentPosts: RecentPost[] = []
@@ -269,17 +343,22 @@ export async function polishRareEvent(
   }
 
   const baseUserMessage = buildUserMessage(event, recentPosts);
+  const dynamicBlock = await getDynamicFewShotBlock(event.event_type);
 
   try {
     // Pass 1
+    const baseMessages = [
+      { role: "system" as const, content: SYSTEM_PROMPT },
+      ...(dynamicBlock
+        ? [{ role: "system" as const, content: dynamicBlock }]
+        : []),
+      { role: "user" as const, content: baseUserMessage },
+    ];
     let completion = await client.chat.completions.create({
       model: config.openai.model,
       max_tokens: 400,
       temperature: 0.4,
-      messages: [
-        { role: "system", content: SYSTEM_PROMPT },
-        { role: "user", content: baseUserMessage },
-      ],
+      messages: baseMessages,
     });
     let polished = completion.choices[0]?.message?.content?.trim() ?? "";
     let rejectionReason = validate(polished, event, recentPosts);
@@ -301,6 +380,7 @@ export async function polishRareEvent(
         temperature: 0.4,
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
+          ...(dynamicBlock ? [{ role: "system" as const, content: dynamicBlock }] : []),
           { role: "user", content: retryMsg },
         ],
       });
@@ -329,5 +409,114 @@ export async function polishRareEvent(
     const msg = err instanceof Error ? err.message : String(err);
     logger.error(`[polisher] OpenAI call failed — using original headline: ${msg}`);
     return fallback;
+  }
+}
+
+// ─── Quote-tweet generation ─────────────────────────────────────────────────
+//
+// The voice rules here are anti-block as much as anti-cringe: a quote that
+// annoys the source author gets us blocked, which is the single heaviest
+// negative-weight signal in the X scorer AND a suspension risk. So the prompt
+// forbids dunking, sycophancy, and anything that reads as automated noise.
+
+const QUOTE_SYSTEM_PROMPT = `You write a quote-tweet that adds ONE hard data point to someone else's crypto post. You are a respected data account attaching real numbers to a conversation — not a reply-guy, not a shill, not a critic.
+
+NON-NEGOTIABLE RULES (violation = reject):
+1. ADD a specific number the original tweet does NOT already state (price %, volume, funding rate, market cap). The whole point is new information.
+2. NEVER restate or summarize their tweet. They already said it. Lead with YOUR datapoint.
+3. NEVER sycophantic. No "great post", "this", "exactly", "well said", "👀", "facts".
+4. NEVER hostile or contrarian-for-sport. No "actually you're wrong", no dunking, no "ser". If your data contradicts them, present it neutrally as data, never as a gotcha. (Annoyed authors block us — catastrophic.)
+5. NO hashtags. NO "NFA"/"DYOR". NO engagement bait ("thoughts?", "bullish or bearish?"). NO @mentions (the quote already references them).
+6. Keep the asset's $TICKER exactly as given. Preserve every number you're given; invent none.
+7. Max 2 sentences. Terse. Bloomberg-desk neutral.
+8. Output ONLY the tweet text — no preamble, no quotes around it.
+
+GOOD SHAPE: "<your datapoint about $X>. <one sentence of neutral context>."
+
+EXAMPLE 1
+their_tweet: "$SOL looking strong here, feels like we run."
+facts: {"asset":"SOL","price_change_24h":12.4,"price_change_1h":3.1,"volume_24h_usd":4200000000,"funding_annualized_pct":182}
+Output: $SOL is +12.4% on the day, but funding just hit +182% annualized — the move is heavily leveraged, not spot-driven. Worth watching for a long squeeze if it stalls.
+
+EXAMPLE 2
+their_tweet: "Accumulating $ARB down here, generational bottom."
+facts: {"asset":"ARB","price_change_24h":-4.2,"volume_24h_usd":210000000,"unlock_note":null}
+Output: $ARB -4.2% over 24h on $210M volume. No supply-side catalyst in the print — this is pure spot selling, not an unlock dump.
+
+EXAMPLE 3 (data contradicts them — stay neutral, never a gotcha)
+their_tweet: "$PEPE volume exploding, something's brewing."
+facts: {"asset":"PEPE","volume_24h_usd":180000000,"volume_vs_30d_avg_pct":92}
+Output: $PEPE 24h volume is $180M — roughly 0.9x its 30-day average, so elevated attention but not yet an unusual volume event by its own history.`;
+
+export interface QuoteFacts {
+  asset: string;
+  metrics: Record<string, unknown>;
+}
+
+/**
+ * Generate a quote-tweet body. Returns null if we can't produce something that
+ * passes the strict validators (we'd rather post nothing than spam).
+ */
+export async function generateQuoteTweet(
+  theirTweet: string,
+  facts: QuoteFacts
+): Promise<string | null> {
+  if (process.env.TWEET_POLISHING_ENABLED === "false") return null;
+  const client = getClient();
+  if (!client) {
+    logger.warn("[quote] OPENAI_API_KEY not set — cannot generate quote");
+    return null;
+  }
+
+  const userMsg = [
+    `their_tweet: ${JSON.stringify(theirTweet.slice(0, 500))}`,
+    `facts: ${JSON.stringify({ asset: facts.asset, ...facts.metrics })}`,
+    "Output:",
+  ].join("\n");
+
+  // Reuse the shared validators (no hashtag / NFA / bait / sentence cap /
+  // asset-present) by constructing a minimal event for the asset check.
+  const validatorEvent: RareEventPayload = {
+    event_type: "quote",
+    asset: `$${facts.asset}`,
+    asset_class: "crypto",
+    timeframe: "1h",
+    headline: "",
+    rarity_percentile: 0,
+    historical_occurrences: 0,
+    history_span_days: 0,
+  };
+
+  try {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const completion = await client.chat.completions.create({
+        model: config.openai.model,
+        max_tokens: 200,
+        temperature: 0.5,
+        messages: [
+          { role: "system", content: QUOTE_SYSTEM_PROMPT },
+          { role: "user", content: userMsg },
+        ],
+      });
+      const text = completion.choices[0]?.message?.content?.trim() ?? "";
+      const reason = validate(text, validatorEvent, []);
+      // Extra quote-specific guards: must contain the $TICKER and a digit.
+      const hasTicker = text.toUpperCase().includes(`$${facts.asset.toUpperCase()}`);
+      const hasNumber = /\d/.test(text);
+      if (!reason && hasTicker && hasNumber) {
+        logger.info(`[quote] generated for $${facts.asset} (attempt ${attempt + 1})`);
+        return text;
+      }
+      logger.info(
+        `[quote] attempt ${attempt + 1} rejected ` +
+          `(${reason ?? (!hasTicker ? "missing ticker" : "no number")})`
+      );
+    }
+    return null;
+  } catch (err) {
+    logger.error(
+      `[quote] OpenAI failed: ${err instanceof Error ? err.message : err}`
+    );
+    return null;
   }
 }
