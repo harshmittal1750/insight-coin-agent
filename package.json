@@ -9,7 +9,9 @@
         "scan": "tsx src/index.ts",
         "typecheck": "tsc --noEmit",
         "lint": "eslint src/**/*.ts",
-        "clean": "rm -rf dist"
+        "clean": "rm -rf dist",
+        "test": "tsx src/services/security/security.test.ts && tsx src/workflow.test.ts",
+        "cycle": "tsx src/cycle.ts"
     },
     "keywords": [
         "crypto",

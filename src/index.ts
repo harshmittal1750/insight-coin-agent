@@ -1,33 +1,43 @@
-import { geckoTerminalAPI } from "./services/market-data";
-import { tokenSecurityChecker } from "./services/security";
+import { scan } from "./scanner";
 import { formatMarketCap } from "./utils/tokenUtils";
 
-// One-shot scan: trending + new pools across chains -> GoPlus contract check -> table.
-// Starting point for the trading agent.
-async function main(): Promise<void> {
-  const found = await geckoTerminalAPI.getMultiChainTrendingTokens();
-  const tokens = [...new Map(found.map((t) => [t.id, t])).values()];
+const usd = (n: number): string => formatMarketCap(n);
+const pct = (n: number): string => `${n > 0 ? "+" : ""}${n.toFixed(1)}`;
+const age = (h: number | null): string =>
+  h === null ? "?" : h < 48 ? `${h.toFixed(0)}h` : `${(h / 24).toFixed(0)}d`;
 
-  const security = await tokenSecurityChecker.checkMultipleTokens(
-    tokens.map((t) => ({ network: t.network, address: t.address })),
+// One-shot scan: hot chains -> trending tokens -> market data -> honeypot/rug checks.
+async function main(): Promise<void> {
+  const { chains, tokens } = await scan();
+
+  console.log("\nHot chains (DefiLlama DEX volume)");
+  console.table(
+    chains.slice(0, 20).map((c) => ({
+      chain: c.chain ?? `${c.llama} (unmapped)`,
+      vol24h: usd(c.vol24h),
+      "vs 30d avg": `${c.momentum.toFixed(2)}x`,
+      scanned: c.scanned ? "yes" : "",
+    }))
   );
 
+  console.log(`\nTrending tokens (${tokens.length})`);
   console.table(
-    tokens.map((t) => {
-      const sec = security.get(`${t.network}:${t.address}`);
-      return {
-        chain: t.network,
-        symbol: t.symbol,
-        address: t.address,
-        mcap: formatMarketCap(t.market_cap),
-        liq: formatMarketCap(t.reserve_in_usd ?? 0),
-        "5m%": t.price_change_5m?.toFixed(1),
-        "1h%": t.price_change_1h.toFixed(1),
-        "24h%": t.price_change_24h.toFixed(1),
-        risk: sec?.riskLevel ?? "unchecked",
-        warnings: sec?.warnings.length ?? 0,
-      };
-    }),
+    tokens.map((t) => ({
+      chain: t.chain,
+      symbol: t.symbol,
+      age: age(t.ageHours),
+      mcap: usd(t.marketCap),
+      liq: usd(t.liquidityUsd),
+      vol24h: usd(t.volume24h),
+      "1h%": pct(t.change1h),
+      "24h%": pct(t.change24h),
+      "buys/sells 1h": `${t.buys1h}/${t.sells1h}`,
+      canSell: !t.security ? "?" : t.security.scores.honeypot >= 100 ? "NO" : "yes",
+      risk: t.security?.riskLevel ?? "unchecked",
+      by: t.security?.source ?? "",
+      top: (t.security?.warnings[0] ?? "").slice(0, 48),
+      address: t.address,
+    }))
   );
 }
 

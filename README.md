@@ -1,29 +1,64 @@
 # insight-coin-ai
 
-Multi-chain memecoin scanner. Goal: find trending memecoins, filter out honeypots and
-scam contracts, and suggest entries/exits on tradeable rugs before the dev exits.
+Multi-chain memecoin scanner. Goal: find trending memecoins on every ecosystem, filter out
+honeypots and scam contracts, and suggest entries/exits on tradeable rugs before the dev exits.
 
 ```bash
 npm install
 cp env.example .env   # all keys optional
-npm run scan          # trending + new pools on all chains -> GoPlus check -> table
+npm run scan          # hot chains -> trending tokens -> market data -> honeypot/rug checks
+npm test              # offline check of the security scoring
 ```
 
-## Services (`src/services`)
+## Workflow (`npm run cycle`)
 
-| Area | File | Source | What it gives |
+Reports only, never trades. Every decision is yours. One cycle (`src/workflow.ts`):
+
+1. **Exit triggers** for what you hold, listed in `state/positions.json`:
+   `[{ "chain": "base", "address": "0x…", "entryPrice": 0.0012 }]` (entryPrice optional).
+   Fires on liquidity pulled, sell check failing, take-profit / stop-loss / trailing stop,
+   sell pressure. 🚨 alerts repeat every cycle; the rest at most hourly.
+2. **Entry matches** from a full scan every 15 min: sellable, risk ≤ medium, plus your
+   liquidity / age / mcap / volume / buy-sell / momentum thresholds. Then a **contract check**
+   (`security/deepCheck.ts`): GoPlus owner status + flags, verified source and proxy →
+   implementation from Sourcify, and every callable owner function (from the ABI, inherited ones
+   included) that can change taxes, block wallets, pause, mint, change limits/router, upgrade, or
+   add bridge peers. Unverified source and upgradeable proxies are rejected by default. Flagged
+   functions are saved to `state/contracts/` for reading.
+   Held positions also fire when the **sell tax is raised** after entry.
+3. **Journal**: every entry match is followed for 48h (peak, now, rugged), so you can see
+   whether the rules actually work before trusting them.
+
+All thresholds are placeholders in `src/config/rules.ts`; set your own.
+State lives in `state/` (gitignored).
+
+## Pipeline (`src/scanner.ts`)
+
+1. **Hot chains** — DefiLlama DEX volume per chain, 24h vs 30-day average. Scans the top 6
+   chains plus any chain surging above 1.5x its average.
+2. **Candidates** — GeckoTerminal trending pools across *all* networks + per hot chain.
+3. **Market data** — DexScreener: age, liquidity, volume, buys/sells, socials, boosts.
+   Drops tokens under $10k liquidity / $25k daily volume, stables and wrapped tokens.
+4. **Security** — best source per chain (`src/services/security/checkToken.ts`):
+   honeypot.is buy/sell simulation on ETH/BSC/Base, RugCheck on Solana, GoPlus elsewhere
+   and as fallback. `canSell = NO` means honeypot-type risk: money gets stuck.
+
+Thresholds live in `SCAN` at the top of `src/scanner.ts`. Chain ids for every source live in
+`src/config/chains.ts` — when the scan reports a busy chain as *unmapped*, add a row there.
+
+## Sources (all free, no key)
+
+| Source | File | Gives | Limit seen |
 |---|---|---|---|
-| market-data | `geckoTerminalApi.ts` | GeckoTerminal (free) | trending/new pools per chain, OHLCV, trades, pool info |
-| market-data | `enhancedPriceFetcher.ts` | GeckoTerminal + CoinGecko | merged, filtered token list |
-| market-data | `priceFetcher.ts` | CoinGecko | top/trending CEX coins |
-| market-data | `fundingRateService.ts` | chainalphaai backend (Railway) | perp funding rates, annualised |
-| security | `tokenSecurityChecker.ts` | GoPlus (free) | honeypot, buy/sell tax, mint, owner, LP lock → risk level |
-| security | `contractVerifier.ts` | Etherscan v2 | verified source, proxy detection (EVM) |
-| detection | `surgeDetector.ts` | — | 5m/1h/6h price-surge detection |
-| detection | `volumeSpikeDetector.ts` | — | volume vs rolling average |
-| detection | `aiAnalyzer.ts` | OpenAI | LLM read on a surge |
-| nansen | `nansenService.ts` | Nansen CLI | smart-money / whale net flows |
-| database | `connection.ts` | MongoDB | connection helper (optional) |
+| DefiLlama | `market-data/defiLlama.ts` | DEX volume + momentum per chain | generous |
+| GeckoTerminal | `market-data/geckoTerminalApi.ts` | trending/new pools, all networks, OHLCV, trades | harsh; auto-retries 429 |
+| DexScreener | `market-data/dexScreener.ts` | per-token pair data, age, txns, socials | 300/min |
+| CoinGecko | `market-data/priceFetcher.ts` | CEX-listed coins, meme categories | ~30/min |
+| honeypot.is | `security/honeypotIs.ts` | real buy/sell simulation, taxes (ETH/BSC/Base) | not hit |
+| RugCheck | `security/rugCheck.ts` | Solana authorities, concentration, LP lock | not hit |
+| GoPlus | `security/tokenSecurityChecker.ts` | static contract flags, 46 chains | ~10/min, paced |
+| Etherscan v2 | `security/contractVerifier.ts` | verified source, proxy detection | key |
+| Nansen CLI | `nansen/nansenService.ts` | smart-money flows | key |
 
-Shared token helpers (network detection, formatting, meme/stable/wrapped heuristics) live in
-`src/utils/tokenUtils.ts`.
+Also kept: `detection/` (surge + volume-spike detectors, OpenAI analyzer),
+`market-data/fundingRateService.ts` (chainalphaai backend), `database/connection.ts` (MongoDB).

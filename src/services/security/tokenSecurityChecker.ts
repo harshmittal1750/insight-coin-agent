@@ -1,6 +1,6 @@
-import axios, { AxiosInstance } from "axios";
+import axios from "axios";
 import { logger } from "../../utils/logger";
-import { PriceData } from "../../types";
+import { normAddr } from "../../utils/tokenUtils";
 
 // GoPlus Labs API Response Types
 export interface TokenSecurityResponse {
@@ -99,250 +99,133 @@ export interface SecurityCheckResult {
     ownershipRisk: number;
     liquidityRisk: number;
   };
-  details?: TokenSecurityData;
+  source: "goplus" | "honeypot.is" | "rugcheck";
+  sellTaxPct?: number; // actual sell tax %, where the source reports one
+  details?: unknown;
+}
+
+// GoPlus Solana response: authority flags are { status: "0" | "1", authority: [...] }
+interface AuthorityFlag {
+  status?: string;
+  authority?: unknown[];
+}
+
+export interface SolanaTokenSecurityData {
+  mintable?: AuthorityFlag;
+  freezable?: AuthorityFlag;
+  closable?: AuthorityFlag;
+  balance_mutable_authority?: AuthorityFlag;
+  non_transferable?: string;
+  default_account_state?: string; // Token-2022 AccountState: "1" initialized, "2" frozen
+  default_account_state_upgradable?: AuthorityFlag;
+  transfer_fee?: Record<string, unknown>;
+  transfer_fee_upgradable?: AuthorityFlag;
+  transfer_hook?: unknown[];
+  transfer_hook_upgradable?: AuthorityFlag;
+  metadata_mutable?: AuthorityFlag;
+  holders?: Array<{ percent?: string; is_locked?: number; tag?: string }>;
+  holder_count?: string;
+  creators?: Array<{ address?: string; malicious_address?: number }>;
+  trusted_token?: number | string;
+}
+
+const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+// Shared by EVM and Solana scoring. high/critical => isScam.
+export function riskLevelFor(score: number): SecurityCheckResult["riskLevel"] {
+  if (score >= 100) return "critical";
+  if (score >= 60) return "high";
+  if (score >= 30) return "medium";
+  return "low";
 }
 
 export class TokenSecurityChecker {
-  private readonly baseURL = "https://open-api.gopluslabs.io/api/v1";
-  private readonly solanaBaseURL = "https://api.gopluslabs.io/api/v1";
-  private readonly client: AxiosInstance;
-  private readonly solanaClient: AxiosInstance;
-  private readonly chainIdMap: Map<string, string>;
-
-  constructor() {
-    this.client = axios.create({
-      baseURL: this.baseURL,
-      timeout: 15000,
-      headers: {
-        Accept: "*/*",
-      },
-    });
-
-    // Separate client for Solana (different base URL)
-    this.solanaClient = axios.create({
-      baseURL: this.solanaBaseURL,
-      timeout: 15000,
-      headers: {
-        Accept: "*/*",
-      },
-    });
-
-    // Map network names to chain IDs (Solana uses special endpoint)
-    this.chainIdMap = new Map([
-      ["eth", "1"],
-      ["ethereum", "1"],
-      ["bsc", "56"],
-      ["polygon_pos", "137"],
-      ["polygon", "137"],
-      ["arbitrum", "42161"],
-      ["base", "8453"],
-      ["optimism", "10"],
-      ["avax", "43114"],
-      ["avalanche", "43114"],
-      ["fantom", "250"],
-      ["cronos", "25"],
-      ["moonbeam", "1284"],
-      ["moonriver", "1285"],
-      ["metis", "1088"],
-      ["boba", "288"],
-      ["celo", "42220"],
-      ["harmony", "1666600000"],
-      ["heco", "128"],
-      ["okex", "66"],
-      ["solana", "solana"], // Special case - uses different endpoint
-      ["sol", "solana"],
-      // Add more as needed
-    ]);
-
-    // Response interceptor for error handling (EVM chains)
-    this.client.interceptors.response.use(
-      (response) => response,
-      (error) => {
-        logger.error(
-          "GoPlus API error (EVM):",
-          error.response?.data || error.message
-        );
-        throw error;
-      }
-    );
-
-    // Response interceptor for error handling (Solana)
-    this.solanaClient.interceptors.response.use(
-      (response) => response,
-      (error) => {
-        logger.error(
-          "GoPlus API error (Solana):",
-          error.response?.data || error.message
-        );
-        throw error;
-      }
-    );
-  }
-
+  // GoPlus free tier: only the FIRST address of a multi-address request is answered,
+  // and the per-minute cap comes back as code 4029 inside an HTTP 200.
+  private readonly client = axios.create({
+    baseURL: "https://api.gopluslabs.io/api/v1",
+    timeout: 15000,
+  });
+  // ponytail: fixed pacing, measured ~10 calls/min on the free tier (2026-12); with an API key, batch and drop this
+  private readonly minGapMs = 6000;
+  private nextRequestAt = 0;
   /**
-   * Check token security for a single token
+   * @param chainId GoPlus chain id ("1", "56", "solana", "tron", ... see config/chains.ts)
    */
   public async checkTokenSecurity(
-    network: string,
+    chainId: string,
     contractAddress: string
   ): Promise<SecurityCheckResult | null> {
+    const isSolana = chainId === "solana";
+    // Only EVM hex addresses are case-insensitive; Solana/Tron are base58 and GoPlus rejects them lowercased.
+    const address = normAddr(contractAddress);
+    const path = isSolana
+      ? `/solana/token_security?contract_addresses=${address}`
+      : `/token_security/${chainId}?contract_addresses=${address}`;
+
     try {
-      const chainId = this.getChainId(network);
-      if (!chainId) {
-        logger.warn(`⚠️ Network ${network} not supported for security checks`);
-        return null;
-      }
-
-      logger.info(
-        `🔍 Checking security for ${contractAddress} on ${network}...`
-      );
-
-      let response: any;
-
-      // Solana uses a different API endpoint
-      if (chainId === "solana") {
-        response = await this.solanaClient.get<TokenSecurityResponse>(
-          `/solana/token_security?contract_addresses=${contractAddress}`
+      for (let attempt = 1; attempt <= 4; attempt++) {
+        await this.throttle();
+        logger.info(`🔍 GoPlus ${chainId} ${address}`);
+        const data = await this.client.get(path).then(
+          (res) => res.data,
+          (err) => {
+            if (err.response?.status === 429) return { code: 4029 };
+            throw err;
+          }
         );
-      } else {
-        // EVM chains use the standard endpoint
-        response = await this.client.get<TokenSecurityResponse>(
-          `/token_security/${chainId}?contract_addresses=${contractAddress}`
-        );
-      }
 
-      if (response.data.code !== 1) {
-        logger.error(`GoPlus API returned error: ${response.data.message}`);
-        return null;
-      }
+        if (data.code === 4029) {
+          logger.warn(`GoPlus rate limited, retry ${attempt}/4 in ${attempt * 10}s`);
+          await sleep(attempt * 10000);
+          continue;
+        }
+        // 1 = full data, 2 = partial data (still usable)
+        if (data.code !== 1 && data.code !== 2) {
+          logger.warn(`GoPlus error for ${address} on ${chainId}: ${data.message}`);
+          return null;
+        }
 
-      const securityData =
-        response.data.result[contractAddress.toLowerCase()] ||
-        response.data.result[contractAddress];
-      if (!securityData) {
-        logger.warn(
-          `No security data found for ${contractAddress} on ${network}`
-        );
-        return null;
+        const raw = Object.values(data.result ?? {})[0];
+        if (!raw) return null; // not indexed yet (very new token)
+        return isSolana
+          ? this.analyzeSolanaData(raw as SolanaTokenSecurityData)
+          : this.analyzeSecurityData(raw as TokenSecurityData);
       }
-
-      return this.analyzeSecurityData(securityData);
+      logger.warn(`GoPlus still rate limited for ${address}, giving up`);
+      return null;
     } catch (error) {
-      logger.error(
-        `Failed to check token security for ${contractAddress}:`,
-        error
-      );
+      logger.error(`Failed to check token security for ${address}:`, error);
       return null;
     }
   }
 
-  /**
-   * Check token security for multiple tokens at once
-   */
-  public async checkMultipleTokens(
-    tokens: Array<{ network: string; address: string }>
-  ): Promise<Map<string, SecurityCheckResult | null>> {
-    const results = new Map<string, SecurityCheckResult | null>();
-
-    // Group tokens by chain ID
-    const tokensByChain = new Map<string, string[]>();
-    const tokenKeyMap = new Map<string, string>(); // Maps "chainId:address" to original key
-
-    for (const token of tokens) {
-      const chainId = this.getChainId(token.network);
-      if (!chainId) {
-        results.set(`${token.network}:${token.address}`, null);
-        continue;
-      }
-
-      if (!tokensByChain.has(chainId)) {
-        tokensByChain.set(chainId, []);
-      }
-      tokensByChain.get(chainId)!.push(token.address.toLowerCase());
-      tokenKeyMap.set(
-        `${chainId}:${token.address.toLowerCase()}`,
-        `${token.network}:${token.address}`
-      );
-    }
-
-    // Check each chain's tokens (API supports multiple addresses per request)
-    for (const [chainId, addresses] of tokensByChain.entries()) {
-      try {
-        // GoPlus API supports up to 50 addresses per request
-        const chunks = this.chunkArray(addresses, 50);
-
-        for (const chunk of chunks) {
-          const addressesParam = chunk.join(",");
-          logger.info(
-            `🔍 Checking ${chunk.length} tokens on ${chainId === "solana" ? "Solana" : `chain ${chainId}`}...`
-          );
-
-          let response: any;
-
-          // Solana uses a different API endpoint
-          if (chainId === "solana") {
-            response = await this.solanaClient.get<TokenSecurityResponse>(
-              `/solana/token_security?contract_addresses=${addressesParam}`
-            );
-          } else {
-            // EVM chains use the standard endpoint
-            response = await this.client.get<TokenSecurityResponse>(
-              `/token_security/${chainId}?contract_addresses=${addressesParam}`
-            );
-          }
-
-          if (response.data.code === 1) {
-            for (const address of chunk) {
-              const securityData =
-                response.data.result[address] ||
-                response.data.result[address.toLowerCase()];
-              const originalKey = tokenKeyMap.get(`${chainId}:${address}`);
-
-              if (securityData && originalKey) {
-                results.set(
-                  originalKey,
-                  this.analyzeSecurityData(securityData)
-                );
-              } else if (originalKey) {
-                results.set(originalKey, null);
-              }
-            }
-          }
-
-          // Small delay between chunks to be respectful
-          if (chunks.length > 1) {
-            await new Promise((resolve) => setTimeout(resolve, 500));
-          }
-        }
-      } catch (error) {
-        logger.error(
-          `Failed to check tokens on ${chainId === "solana" ? "Solana" : `chain ${chainId}`}:`,
-          error
-        );
-        // Mark all tokens in this chain as null
-        for (const address of addresses) {
-          const originalKey = tokenKeyMap.get(`${chainId}:${address}`);
-          if (originalKey) {
-            results.set(originalKey, null);
-          }
-        }
-      }
-    }
-
-    return results;
+  private async throttle(): Promise<void> {
+    const now = Date.now();
+    const wait = this.nextRequestAt - now;
+    this.nextRequestAt = Math.max(now, this.nextRequestAt) + this.minGapMs;
+    if (wait > 0) await sleep(wait);
   }
 
   /**
    * Analyze security data and return a risk assessment
    */
-  private analyzeSecurityData(data: TokenSecurityData): SecurityCheckResult {
+  public analyzeSecurityData(data: TokenSecurityData): SecurityCheckResult {
     const warnings: string[] = [];
     let riskScore = 0;
 
     // Critical flags
     const isHoneypot = data.is_honeypot === "1";
     const cannotBuy = data.cannot_buy === "1";
-    const isBlacklisted = data.is_blacklisted === "1";
+    // Owner-only switches (blacklist, pause, tax/anti-whale changes) only matter while someone
+    // controls the contract: an active owner, a hidden owner, or ownership that can be taken back.
+    // GoPlus is_blacklisted = contract HAS a blacklist function (not "token is malicious").
+    const ownerPowersLive =
+      !/^(0x0{40}|0x0{36}dead)?$/i.test(data.owner_address || "") ||
+      data.hidden_owner === "1" ||
+      data.can_take_back_ownership === "1";
+    const isBlacklisted = data.is_blacklisted === "1" && ownerPowersLive;
 
     if (isHoneypot) {
       warnings.push("🚨 HONEYPOT DETECTED - Cannot sell tokens!");
@@ -355,8 +238,8 @@ export class TokenSecurityChecker {
     }
 
     if (isBlacklisted) {
-      warnings.push("🚨 BLACKLISTED - Token flagged as malicious!");
-      riskScore += 100;
+      warnings.push("⚠️ Owner can blacklist wallets (block your sells)");
+      riskScore += 40;
     }
 
     // High risk flags
@@ -367,7 +250,7 @@ export class TokenSecurityChecker {
     const isMintable = data.is_mintable === "1";
     const hasExternalCall = data.external_call === "1";
     const canSelfDestruct = data.selfdestruct === "1";
-    const transferPausable = data.transfer_pausable === "1";
+    const transferPausable = data.transfer_pausable === "1" && ownerPowersLive;
 
     if (buyTax > 10) {
       warnings.push(`⚠️ High buy tax: ${buyTax.toFixed(1)}%`);
@@ -412,8 +295,8 @@ export class TokenSecurityChecker {
     // Medium risk flags
     const ownerPercent = parseFloat(data.owner_percent || "0") * 100;
     const creatorPercent = parseFloat(data.creator_percent || "0") * 100;
-    const antiWhaleModifiable = data.anti_whale_modifiable === "1";
-    const slippageModifiable = data.slippage_modifiable === "1";
+    const antiWhaleModifiable = data.anti_whale_modifiable === "1" && ownerPowersLive;
+    const slippageModifiable = data.slippage_modifiable === "1" && ownerPowersLive; // = owner can change tax
     const isAntiWhale = data.is_anti_whale === "1";
     const isProxy = data.is_proxy === "1";
     const isOpenSource = data.is_open_source === "1";
@@ -453,7 +336,8 @@ export class TokenSecurityChecker {
 
     // Liquidity check
     const lpTotalSupply = parseFloat(data.lp_total_supply || "0");
-    if (lpTotalSupply === 0) {
+    // lp_total_supply is 0 for V3/V4 pools (NFT positions), so trust is_in_dex instead
+    if (data.is_in_dex === "0") {
       warnings.push("⚠️ No liquidity pool found");
       riskScore += 40;
     } else if (data.lp_holders && data.lp_holders.length > 0) {
@@ -482,25 +366,9 @@ export class TokenSecurityChecker {
       riskScore += 80;
     }
 
-    // Determine overall risk level
-    let riskLevel: "low" | "medium" | "high" | "critical";
-    let isScam = false;
-
-    if (riskScore >= 100) {
-      riskLevel = "critical";
-      isScam = true;
-    } else if (riskScore >= 60) {
-      riskLevel = "high";
-      isScam = true; // High risk is considered scam for our purposes
-    } else if (riskScore >= 30) {
-      riskLevel = "medium";
-    } else {
-      riskLevel = "low";
-    }
-
     return {
-      isScam,
-      riskLevel,
+      isScam: riskScore >= 60,
+      riskLevel: riskLevelFor(riskScore),
       warnings,
       scores: {
         honeypot: isHoneypot ? 100 : 0,
@@ -510,100 +378,102 @@ export class TokenSecurityChecker {
         liquidityRisk:
           lpTotalSupply === 0 ? 100 : Math.min((1 - lpTotalSupply) * 100, 100),
       },
+      source: "goplus",
+      sellTaxPct: sellTax,
       details: data,
     };
   }
 
   /**
-   * Check if a token passes basic security requirements
+   * Score GoPlus Solana data. Freeze / non-transferable / balance-mutable /
+   * frozen-by-default all mean you may be unable to sell => critical.
    */
-  public isTokenSafe(result: SecurityCheckResult | null): boolean {
-    if (!result) {
-      // If we can't check (e.g., Solana), we'll allow it
-      // You can change this to false if you want to be more strict
-      return true;
-    }
-
-    return !result.isScam && result.riskLevel !== "critical";
-  }
-
-  /**
-   * Get chain ID for a network
-   */
-  private getChainId(network: string): string | undefined {
-    return this.chainIdMap.get(network.toLowerCase());
-  }
-
-  /**
-   * Extract network and address from token data
-   */
-  public extractTokenInfo(
-    token: PriceData
-  ): { network: string; address: string } | null {
-    // Try to extract from token ID (format: network_address)
-    if (token.id.includes("_")) {
-      const parts = token.id.split("_");
-      if (parts.length >= 2 && parts[0] && parts[1]) {
-        return {
-          network: parts[0],
-          address: parts[1],
-        };
+  public analyzeSolanaData(data: SolanaTokenSecurityData): SecurityCheckResult {
+    const on = (f?: AuthorityFlag): boolean => f?.status === "1";
+    const warnings: string[] = [];
+    let riskScore = 0;
+    const flag = (cond: boolean, score: number, msg: string): void => {
+      if (cond) {
+        warnings.push(msg);
+        riskScore += score;
       }
-    }
+    };
 
-    // If token has network and address properties (from enhanced data)
-    if ((token as any).network && (token as any).address) {
+    // ponytail: pool / bonding-curve accounts are untagged in `holders`, so concentration
+    // can over-count; subtract known pool addresses once the caller passes them in
+    const pcts = (data.holders ?? [])
+      .filter((h) => h.is_locked !== 1)
+      .map((h) => (parseFloat(h.percent ?? "0") || 0) * 100)
+      .sort((a, b) => b - a);
+    const top = pcts[0] ?? 0;
+    const top10 = pcts.slice(0, 10).reduce((sum, p) => sum + p, 0);
+
+    if (String(data.trusted_token) === "1") {
       return {
-        network: (token as any).network as string,
-        address: (token as any).address as string,
+        isScam: false,
+        riskLevel: "low",
+        warnings: ["✅ GoPlus trusted token"],
+        scores: { honeypot: 0, buyTax: 0, sellTax: 0, ownershipRisk: 0, liquidityRisk: 0 },
+        source: "goplus",
+        details: data,
       };
     }
 
-    return null;
-  }
+    const cannotSell =
+      data.non_transferable === "1" ||
+      on(data.freezable) ||
+      data.default_account_state === "2" ||
+      on(data.balance_mutable_authority);
 
-  /**
-   * Utility function to chunk arrays
-   */
-  private chunkArray<T>(array: T[], size: number): T[][] {
-    const chunks: T[][] = [];
-    for (let i = 0; i < array.length; i += size) {
-      chunks.push(array.slice(i, i + size));
-    }
-    return chunks;
-  }
-
-  /**
-   * Log security check results in a readable format
-   */
-  public logSecurityCheck(
-    tokenSymbol: string,
-    result: SecurityCheckResult | null
-  ): void {
-    if (!result) {
-      logger.info(
-        `🔍 ${tokenSymbol}: Security check skipped (unsupported chain)`
-      );
-      return;
-    }
-
-    const emoji = result.isScam
-      ? "🚨"
-      : result.riskLevel === "medium"
-        ? "⚠️"
-        : "✅";
-    logger.info(
-      `${emoji} ${tokenSymbol}: Risk Level = ${result.riskLevel.toUpperCase()}`
+    // Can't-sell / funds-stuck mechanics
+    flag(data.non_transferable === "1", 100, "🚨 Non-transferable token - cannot sell");
+    flag(on(data.freezable), 100, "🚨 Freeze authority active - dev can freeze your tokens");
+    flag(data.default_account_state === "2", 100, "🚨 New token accounts start frozen");
+    flag(on(data.balance_mutable_authority), 100, "🚨 Authority can change holder balances");
+    flag((data.transfer_hook?.length ?? 0) > 0, 60, "🚨 Transfer hook - a program can block transfers");
+    flag(
+      (data.creators ?? []).some((c) => c.malicious_address === 1),
+      80,
+      "🚨 Creator address flagged malicious"
     );
 
-    if (result.warnings.length > 0) {
-      result.warnings.forEach((warning) => {
-        logger.info(`   ${warning}`);
-      });
-    } else {
-      logger.info(`   ✅ No major security concerns detected`);
-    }
+    // Dev can change the rules later
+    flag(on(data.mintable), 40, "⚠️ Mint authority active - supply can be inflated");
+    flag(Object.keys(data.transfer_fee ?? {}).length > 0, 30, "⚠️ Token-2022 transfer fee configured");
+    flag(on(data.transfer_fee_upgradable), 30, "⚠️ Transfer fee can be changed");
+    flag(on(data.transfer_hook_upgradable), 30, "⚠️ Transfer hook can be added or changed");
+    flag(on(data.default_account_state_upgradable), 30, "⚠️ Accounts can be set to start frozen");
+    flag(on(data.closable), 10, "⚠️ Mint can be closed");
+    flag(on(data.metadata_mutable), 10, "⚠️ Metadata is mutable");
+
+    // Distribution
+    flag(top > 30, 20, `⚠️ Top holder owns ${top.toFixed(1)}%`);
+    flag(top10 > 60, 15, `⚠️ Top 10 holders own ${top10.toFixed(1)}%`);
+
+    return {
+      isScam: riskScore >= 60,
+      riskLevel: riskLevelFor(riskScore),
+      warnings,
+      scores: {
+        honeypot: cannotSell ? 100 : 0,
+        buyTax: 0, // Token-2022 fee rate not parsed; flagged in warnings
+        sellTax: 0,
+        ownershipRisk: Math.min(top10, 100),
+        liquidityRisk: 0, // not in GoPlus Solana response
+      },
+      source: "goplus",
+      details: data,
+    };
   }
+
+  /**
+   * Tradeable = checked and not high/critical. Unchecked (unsupported chain,
+   * rate limited, not indexed) is NOT safe.
+   */
+  public isTokenSafe(result: SecurityCheckResult | null): boolean {
+    return !!result && !result.isScam;
+  }
+
 }
 
 // Singleton instance

@@ -50,6 +50,7 @@ export interface GeckoTerminalPool {
     base_token: { data: { id: string; type: string } };
     quote_token: { data: { id: string; type: string } };
     dex: { data: { id: string; type: string } };
+    network?: { data: { id: string; type: string } };
   };
 }
 
@@ -247,6 +248,25 @@ export class GeckoTerminalAPI {
       return response.data.data || [];
     } catch (error) {
       logger.error(`Failed to fetch trending pools for ${network}:`, error);
+      return [];
+    }
+  }
+
+  /**
+   * Trending pools on one network, or across ALL networks when network is null.
+   * duration: 5m | 1h | 6h | 24h
+   */
+  public async getTrending(
+    network: string | null,
+    page = 1,
+    duration = "1h"
+  ): Promise<GeckoTerminalPool[]> {
+    const path = network ? `/networks/${network}/trending_pools` : "/networks/trending_pools";
+    try {
+      const response = await this.client.get(path, { params: { page, duration } });
+      return response.data.data || [];
+    } catch (error) {
+      logger.error(`Failed to fetch trending pools (${network ?? "all networks"}): ${(error as Error).message}`);
       return [];
     }
   }
