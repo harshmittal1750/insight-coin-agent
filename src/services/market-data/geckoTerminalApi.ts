@@ -170,7 +170,16 @@ export class GeckoTerminalAPI {
     // Add response interceptor for error handling
     this.client.interceptors.response.use(
       (response) => response,
-      (error) => {
+      async (error) => {
+        // Free tier limit is lower than `rateLimit` above and varies; back off and retry on 429.
+        const cfg = error.config;
+        const tries = (cfg?.__retries ?? 0) + 1;
+        if (error.response?.status === 429 && cfg && tries <= 4) {
+          cfg.__retries = tries;
+          logger.warn(`🦎 GeckoTerminal 429, retry ${tries}/4 in ${tries * 15}s`);
+          await new Promise((resolve) => setTimeout(resolve, tries * 15000));
+          return this.client(cfg);
+        }
         logger.error(
           "GeckoTerminal API error:",
           error.response?.data || error.message
@@ -453,7 +462,11 @@ export class GeckoTerminalAPI {
     // Extract token info from included data if available
     let tokenName = "";
     let tokenSymbol = "";
-    let tokenAddress = "";
+    // base_token id is "<network>_<address>"; usable even without `included` data
+    const baseId = pool.relationships.base_token.data.id;
+    let tokenAddress = baseId.startsWith(`${network}_`)
+      ? baseId.slice(network.length + 1)
+      : "";
     let imageUrl = "";
     let decimals = 18;
     let totalSupply = 0;

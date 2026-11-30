@@ -15,7 +15,7 @@ const logFormat = winston.format.combine(
 
 // Create logger instance
 export const logger = winston.createLogger({
-  level: config.bot.logLevel,
+  level: config.logLevel,
   format: logFormat,
   transports: [
     // Console transport
@@ -69,19 +69,6 @@ export const logSurgeDetected = (
   );
 };
 
-export const logTweetPosted = (
-  tokenSymbol: string,
-  tweetId: string,
-  content: string
-): void => {
-  logger.info(`📱 TWEET POSTED: ${tokenSymbol} - Tweet ID: ${tweetId}`, {
-    event: "tweet_posted",
-    token: tokenSymbol,
-    tweetId,
-    content: content.substring(0, 100) + "...",
-  });
-};
-
 export const logAPIError = (
   apiName: string,
   error: Error,
@@ -96,46 +83,3 @@ export const logAPIError = (
   });
 };
 
-export const logDuplicateSkipped = (
-  tokenSymbol: string,
-  lastProcessed: Date
-): void => {
-  logger.info(
-    `⏭️ DUPLICATE SKIPPED: ${tokenSymbol} already processed at ${lastProcessed.toISOString()}`,
-    {
-      event: "duplicate_skipped",
-      token: tokenSymbol,
-      lastProcessed,
-    }
-  );
-};
-
-export const logBotStarted = (): void => {
-  logger.info("🤖 Crypto Surge Detection Bot Started", {
-    event: "bot_started",
-    timestamp: new Date().toISOString(),
-  });
-};
-
-export const logBotStopped = (): void => {
-  logger.info("🛑 Crypto Surge Detection Bot Stopped", {
-    event: "bot_stopped",
-    timestamp: new Date().toISOString(),
-  });
-};
-
-export const logCronExecution = (
-  duration: number,
-  surgesFound: number,
-  tweetsPosted: number
-): void => {
-  logger.info(
-    `⏰ CRON EXECUTION COMPLETED: ${duration}ms, ${surgesFound} surges found, ${tweetsPosted} tweets posted`,
-    {
-      event: "cron_execution",
-      duration,
-      surgesFound,
-      tweetsPosted,
-    }
-  );
-};

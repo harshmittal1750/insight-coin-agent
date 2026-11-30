@@ -13,15 +13,15 @@ const MIN_TOKEN_AGE_HOURS = parseInt(
 
 export class SurgeDetector {
   private readonly positiveThresholds = {
-    "5min": config.features.price_surge.positiveThreshold5Min,
-    "1hour": config.features.price_surge.positiveThreshold1Hour,
-    "6hour": config.features.price_surge.positiveThreshold6Hour,
+    "5min": config.surge.positiveThreshold5Min,
+    "1hour": config.surge.positiveThreshold1Hour,
+    "6hour": config.surge.positiveThreshold6Hour,
   };
 
   private readonly negativeThresholds = {
-    "5min": config.features.price_surge.negativeThreshold5Min,
-    "1hour": config.features.price_surge.negativeThreshold1Hour,
-    "6hour": config.features.price_surge.negativeThreshold6Hour,
+    "5min": config.surge.negativeThreshold5Min,
+    "1hour": config.surge.negativeThreshold1Hour,
+    "6hour": config.surge.negativeThreshold6Hour,
   };
 
   private readonly volumeThresholdMultiplier = 2.0;
