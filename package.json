@@ -25,7 +25,7 @@
     "author": "Insight Coin AI",
     "license": "MIT",
     "dependencies": {
-        "axios": "^1.6.2",
+        "axios": "^1.20.0",
         "dotenv": "^16.3.1",
         "mongoose": "^8.20.0",
         "openai": "^4.20.1",
