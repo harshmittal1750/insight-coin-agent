@@ -1,4 +1,6 @@
+import { writeScanReport } from "./report";
 import { scan } from "./scanner";
+import { entryFailures } from "./signals";
 import { formatMarketCap } from "./utils/tokenUtils";
 
 const usd = (n: number): string => formatMarketCap(n);
@@ -39,6 +41,9 @@ async function main(): Promise<void> {
       address: t.address,
     }))
   );
+
+  const report = await writeScanReport(chains, tokens.map((t) => ({ ...t, failures: entryFailures(t) })));
+  console.log(`\nFull report: ${report}`);
 }
 
 main().catch((err) => {

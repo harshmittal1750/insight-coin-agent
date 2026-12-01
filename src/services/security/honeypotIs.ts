@@ -47,13 +47,18 @@ export function analyzeHoneypotIs(d: HoneypotIsResponse): SecurityCheckResult | 
   const riskLevel = level === "critical" && !cannotSell ? "high" : level;
 
   const warnings: string[] = [];
-  if (cannotSell) warnings.push(`🚨 HONEYPOT: ${d.honeypotResult?.honeypotReason ?? `sell tax ${sellTax}%`}`);
+  if (cannotSell) {
+    const why =
+      sellTax >= 50 ? `sell tax ${sellTax}%`
+      : siphoned > 0 ? `contract took tokens out of ${siphoned} holder wallet(s)`
+      : d.honeypotResult?.honeypotReason ?? "simulated sell failed";
+    warnings.push(`🚨 HONEYPOT: ${why}`);
+  }
   if (sellTax > 10 || buyTax > 10) warnings.push(`⚠️ Tax buy ${buyTax}% / sell ${sellTax}%`);
   if (failed > 0) {
     const icon = failRate >= 0.01 ? "🚨" : "⚠️";
     warnings.push(`${icon} ${failed}/${holders} holders (${(failRate * 100).toFixed(1)}%) can't sell`);
   }
-  if (siphoned > 0) warnings.push(`🚨 Tokens siphoned from ${siphoned} holders`);
   for (const f of d.summary?.flags ?? []) {
     const icon = f.severity === "critical" || f.severity === "high" ? "🚨" : "⚠️";
     warnings.push(`${icon} ${f.description.split(". ")[0]}`);

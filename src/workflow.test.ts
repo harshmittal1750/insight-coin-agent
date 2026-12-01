@@ -1,6 +1,6 @@
 // Run: npm test   (offline: rule logic only)
 import assert from "node:assert/strict";
-import { entryMatch, exitTriggers, Tracked } from "./workflow";
+import { entryMatch, exitTriggers, Tracked } from "./signals";
 import { TokenRow } from "./scanner";
 import { SecurityCheckResult } from "./services/security/tokenSecurityChecker";
 

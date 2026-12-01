@@ -84,13 +84,18 @@ export async function scan(): Promise<{ chains: ChainRow[]; tokens: TokenRow[] }
   // 4. Security, sequential (GoPlus fallback is rate limited)
   for (const t of tokens) t.security = await checkToken(t.chain, t.address);
 
+  // Unsellable (honeypot, sell reverts, >=50% sell tax, holder funds siphoned) never reach the list.
+  // Unchecked chains (security null) stay, marked "?".
+  const listed = tokens.filter((t) => !t.security || t.security.scores.honeypot < 100);
+  if (listed.length < tokens.length) logger.info(`Dropped ${tokens.length - listed.length} unsellable tokens`);
+
   const rank = (t: TokenRow): number =>
     t.security ? ["low", "medium", "high", "critical"].indexOf(t.security.riskLevel) : 4;
-  tokens.sort((a, b) => rank(a) - rank(b) || b.volume24h - a.volume24h);
+  listed.sort((a, b) => rank(a) - rank(b) || b.volume24h - a.volume24h);
 
   const chains = heat.map((h) => {
     const chain = chainByLlama(h.llama);
     return { ...h, chain, scanned: !!chain && byChain.has(chain) };
   });
-  return { chains, tokens };
+  return { chains, tokens: listed };
 }

@@ -3,7 +3,6 @@
 export const RULES = {
   scanEveryMin: 15, // full multi-chain scan (takes ~4-5 min on free APIs)
   realertAfterHours: 6, // don't repeat the same entry match sooner than this
-  journalHours: 48, // follow every entry match this long to measure how the rules perform
 
   // Entry match: ALL must hold (only tokens that passed the sellability check)
   entry: {
@@ -29,5 +28,14 @@ export const RULES = {
     liquidityDropPct: -25, // vs the previous check (rug in progress)
     maxSellBuyRatio1h: 1.5, // sells / buys in the last hour
     sellTaxRisePct: 5, // sell tax went up this many points since you entered
+  },
+
+  // Paper evaluation - nothing is traded. Every listed token is tracked daily for trackDays;
+  // every entry match opens a paper trade closed by the exit rules above.
+  paper: {
+    stakeUsd: 100, // per entry match
+    roundTripCostPct: 3, // DEX fees + slippage for buy + sell (placeholder)
+    rugLiquidityPct: 20, // exiting with liquidity below this % of entry = total loss
+    trackDays: 30,
   },
 };

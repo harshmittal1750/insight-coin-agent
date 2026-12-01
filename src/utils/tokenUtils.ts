@@ -500,3 +500,6 @@ export function getTokenQualityScore(
 /** EVM hex addresses are case-insensitive -> lowercase. Base58 (Solana, Tron), TON, Sui type tags are case-sensitive -> as-is. */
 export const normAddr = (address: string): string =>
   /^0x[0-9a-fA-F]{40}$/.test(address) ? address.toLowerCase() : address;
+
+/** Stable key for a token across sources: "<chain>:<normalised address>". */
+export const tokenKey = (chain: string, address: string): string => `${chain}:${normAddr(address)}`;

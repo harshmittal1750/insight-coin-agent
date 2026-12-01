@@ -26,8 +26,11 @@ Reports only, never trades. Every decision is yours. One cycle (`src/workflow.ts
    add bridge peers. Unverified source and upgradeable proxies are rejected by default. Flagged
    functions are saved to `state/contracts/` for reading.
    Held positions also fire when the **sell tax is raised** after entry.
-3. **Journal**: every entry match is followed for 48h (peak, now, rugged), so you can see
-   whether the rules actually work before trusting them.
+3. **Paper evaluation** (`src/tracker.ts`, nothing is traded): every entry match opens a $100
+   paper trade at the alert price, closed by your exit rules (liquidity pulled before the exit =
+   -100%, 3% round-trip cost). Every listed token gets a price/liquidity point daily for 30 days,
+   so matched vs non-matched tokens can be compared at day 1 / 7 / 30. Once a day the cycle prints
+   a `DAILY EVALUATION` block and writes `state/evaluation.html`. Data: `state/tracker.json`.
 
 All thresholds are placeholders in `src/config/rules.ts`; set your own.
 State lives in `state/` (gitignored).

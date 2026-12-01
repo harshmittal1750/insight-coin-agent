@@ -96,3 +96,16 @@ export async function getDexTokens(
   }
   return out;
 }
+
+/** getDexTokens for tokens across chains, keyed by tokenKey(chain, address). */
+export async function getDexTokensMulti(
+  items: Array<{ chain: string; address: string }>
+): Promise<Map<string, DexToken>> {
+  const byChain = new Map<string, string[]>();
+  for (const { chain, address } of items) byChain.set(chain, [...(byChain.get(chain) ?? []), address]);
+  const out = new Map<string, DexToken>();
+  for (const [chain, addresses] of byChain) {
+    for (const [addr, t] of await getDexTokens(chain, addresses)) out.set(`${chain}:${addr}`, t);
+  }
+  return out;
+}
